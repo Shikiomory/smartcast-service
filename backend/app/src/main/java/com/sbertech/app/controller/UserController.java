@@ -1,11 +1,14 @@
+
 package com.sbertech.app.controller;
 
 import com.sbertech.core.dto.MaterialDto;
 import com.sbertech.core.dto.UserDto;
+import com.sbertech.core.dto.SubtitleDto;
 import com.sbertech.app.service.SubtitleService;
 import com.sbertech.app.service.UserProfileService;
 import lombok.AllArgsConstructor;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
@@ -14,13 +17,19 @@ import java.util.List;
 @RequestMapping("/rest-api/user")
 @AllArgsConstructor
 public class UserController {
+
     private SubtitleService subtitleService;
     private UserProfileService userProfileService;
 
     //получение интерактивной расшифровки
     @GetMapping("/subtitles/{id}")
-    public ResponseEntity<?> getSubtitles(@PathVariable Long id) {
-        return ResponseEntity.ok(subtitleService.getSubtitles(id));
+    public ResponseEntity<SubtitleDto> getSubtitles(
+            @PathVariable Long id,
+            Authentication authentication
+    ) {
+        return ResponseEntity.ok(
+                subtitleService.getSubtitles(id, authentication)
+        );
     }
 
     //получение выжимки
@@ -28,7 +37,6 @@ public class UserController {
     public ResponseEntity<?> getSummary(@PathVariable Long id) {
         return ResponseEntity.ok(subtitleService.getSummary(id));
     }
-
 
     //добавление в избранное
     @PostMapping("/add-to-fav/{id}")
@@ -47,10 +55,8 @@ public class UserController {
     //оценивание
     @PostMapping("/rate/{id}")
     public ResponseEntity<?> rateMaterial(@PathVariable Long id) {
-        userProfileService.rateMaterial(id);
         return ResponseEntity.ok().build();
     }
-
 
     //профиль
     @GetMapping("/profile")
@@ -75,5 +81,4 @@ public class UserController {
     public ResponseEntity<?> getProgress(@PathVariable Long id) {
         return ResponseEntity.ok(userProfileService.getProgress(id));
     }
-
 }
