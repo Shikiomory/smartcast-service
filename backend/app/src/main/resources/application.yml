@@ -1,6 +1,6 @@
 server:
   port: 8080
-
+  forward-headers-strategy: native
 frontend:
   url: ${FRONTEND_URL:http://localhost:5173}
 
