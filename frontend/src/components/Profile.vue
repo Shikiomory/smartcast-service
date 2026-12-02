@@ -1,34 +1,52 @@
 <script setup lang="ts">
-import {computed, onMounted, ref, watch} from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { authService } from '../composables/authService'
-import { RouterLink, useRouter, useRoute } from "vue-router";
+import { RouterLink, useRouter, useRoute } from 'vue-router'
 import { audioService } from '../composables/audioService'
+import { playlistService } from '../composables/playlistService'
+import { type MaterialDetails, type Playlist, formatStatus } from '../types/material'
+import { request } from '../composables/api'
 
-import {Mic, Plus, History, AlertCircle, RotateCw, Clock, FileAudio, Play} from "@lucide/vue";
-import {Card, CardContent, CardDescription, CardHeader, CardTitle} from "@/components/ui/card";
-import {Avatar, AvatarImage, AvatarFallback} from "@/components/ui/avatar";
-import {Tabs, TabsContent, TabsList, TabsTrigger} from "@/components/ui/tabs"
-import {Badge} from "@/components/ui/badge";
-import {Separator} from "@/components/ui/separator";
-import {Button} from "@/components/ui/button";
-import axios from "axios";
-import {Alert, AlertDescription, AlertTitle} from "@/components/ui/alert";
+import {
+  Mic,
+  Plus,
+  History,
+  AlertCircle,
+  RotateCw,
+  Clock,
+  FileAudio,
+  Play,
+  Pause,
+  Loader2,
+  ListMusic,
+  Pencil,
+  Trash2,
+  Check,
+  X,
+  ArrowUp,
+  ArrowDown,
+} from '@lucide/vue'
 
-const backendUrl = (import.meta.env.VITE_API_URL || 'http://localhost:8080')
-const {playPauseAudio} = audioService();
-//.
-interface Material {
-  id: number
-  title: string
-  description: string | null
-  type: string
-  status: string
-  authorName: string
-  categoryName: string
-  coverUrl: string | null
-  audioUrl: string | null
-  linksExpireAt: string | null
-}
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { Avatar, AvatarImage, AvatarFallback } from '@/components/ui/avatar'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { Badge } from '@/components/ui/badge'
+import { Separator } from '@/components/ui/separator'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
+
+const { playPauseAudio, playPlaylist, currentAudioId, isPlaying, loading: audioLoading, queue } = audioService()
+const {
+  playlists,
+  loading: playlistsLoading,
+  loadPlaylists,
+  createPlaylist,
+  renamePlaylist,
+  deletePlaylist,
+  removeItem,
+  reorderItems,
+} = playlistService()
 
 const router = useRouter()
 const route = useRoute()
@@ -45,50 +63,41 @@ watch(activeTab, (newTab) => {
   router.replace({ query: { ...route.query, tab: newTab } })
 })
 
-watch(() => route.query.tab, (newTab) => {
-  if (typeof newTab === 'string') {
-    activeTab.value = newTab
-  }
-})
+watch(
+    () => route.query.tab,
+    (newTab) => {
+      if (typeof newTab === 'string') {
+        activeTab.value = newTab
+      }
+    }
+)
 
-//.
-const materials = ref<Material[]>([])
+// Материалы автора
+const materials = ref<MaterialDetails[]>([])
 const isLoading = ref(false)
 const errorMessage = ref<string | null>(null)
 const refreshingId = ref<number | null>(null)
 
-//.
 async function loadMaterials() {
-
   isLoading.value = true
   errorMessage.value = null
 
   try {
-    const response = await axios.get<Material[]>(`${backendUrl}/rest-api/author/materials`, {
-      withCredentials: true,
-    })
-    materials.value = response.data
-  } catch (error: any) {
-    errorMessage.value =
-        error.response?.data?.detail ||
-        error.response?.data?.message ||
-        'Не удалось загрузить список материалов.'
+    materials.value = await request<MaterialDetails[]>('/rest-api/author/materials')
+  } catch (error) {
+    errorMessage.value = error instanceof Error ? error.message : 'Не удалось загрузить материалы'
   } finally {
     isLoading.value = false
   }
 }
 
-//.
 async function refreshLinks(id: number) {
   refreshingId.value = id
   try {
-    const response = await axios.get<Material>(
-        `${backendUrl}/rest-api/author/materials/${id}`,
-        { withCredentials: true }
-    )
+    const updated = await request<MaterialDetails>(`/rest-api/author/materials/${id}`)
     const index = materials.value.findIndex((m) => m.id === id)
     if (index !== -1) {
-      materials.value[index] = response.data
+      materials.value[index] = updated
     }
   } catch (error) {
     console.error('Ошибка обновления ссылки:', error)
@@ -97,26 +106,6 @@ async function refreshLinks(id: number) {
   }
 }
 
-//.
-function formatStatus(status: string) {
-  switch (status) {
-    case 'PUBLISHED':
-      return { label: 'Опубликовано', variant: 'default' as const }
-    case 'PENDING_MODERATION':
-      return { label: 'На модерации', variant: 'secondary' as const }
-    case 'PROCESSING':
-    case 'UPLOADING':
-      return { label: 'В обработке', variant: 'outline' as const }
-    case 'REJECTED':
-      return { label: 'Отклонено', variant: 'destructive' as const }
-    case 'DRAFT':
-      return { label: 'Черновик', variant: 'outline' as const }
-    default:
-      return { label: status, variant: 'outline' as const }
-  }
-}
-
-//.
 function formatExpiration(value: string) {
   return new Date(value).toLocaleTimeString('ru-RU', {
     hour: '2-digit',
@@ -124,17 +113,109 @@ function formatExpiration(value: string) {
   })
 }
 
-function handleCardClick(item: Material) {
-  if (!item.audioUrl) {
-    console.warn('Аудиофайл еще не готов или ссылка отсутствует:', item.title)
-    return
-  }
-  playPauseAudio(item.audioUrl)
+function handleCardClick(item: MaterialDetails) {
+  if (!item.audioUrl) return
+  playPauseAudio(item.id)
 }
 
-//.
-onMounted(() =>{
+// Управление плейлистами
+const newPlaylistName = ref('')
+const creatingPlaylist = ref(false)
+const playlistError = ref<string | null>(null)
+const editingPlaylistId = ref<number | null>(null)
+const editingPlaylistName = ref('')
+
+async function handleCreatePlaylist() {
+  const trimmed = newPlaylistName.value.trim()
+  if (!trimmed) return
+
+  creatingPlaylist.value = true
+  playlistError.value = null
+  try {
+    await createPlaylist(trimmed)
+    newPlaylistName.value = ''
+  } catch (error) {
+    playlistError.value = error instanceof Error ? error.message : 'Не удалось создать плейлист'
+  } finally {
+    creatingPlaylist.value = false
+  }
+}
+
+function startRename(playlist: Playlist) {
+  editingPlaylistId.value = playlist.id
+  editingPlaylistName.value = playlist.name
+}
+
+function cancelRename() {
+  editingPlaylistId.value = null
+  editingPlaylistName.value = ''
+}
+
+async function saveRename(id: number) {
+  const trimmed = editingPlaylistName.value.trim()
+  if (!trimmed) return
+
+  playlistError.value = null
+  try {
+    await renamePlaylist(id, trimmed)
+    cancelRename()
+  } catch (error) {
+    playlistError.value = error instanceof Error ? error.message : 'Не удалось переименовать плейлист'
+  }
+}
+
+async function handleDeletePlaylist(id: number) {
+  playlistError.value = null
+  try {
+    await deletePlaylist(id)
+  } catch (error) {
+    playlistError.value = error instanceof Error ? error.message : 'Не удалось удалить плейлист'
+  }
+}
+
+async function handleRemoveTrack(playlistId: number, materialId: number) {
+  playlistError.value = null
+  try {
+    await removeItem(playlistId, materialId)
+  } catch (error) {
+    playlistError.value = error instanceof Error ? error.message : 'Не удалось удалить трек из плейлиста'
+  }
+}
+
+async function moveTrack(playlist: Playlist, index: number, direction: -1 | 1) {
+  const targetIndex = index + direction
+  if (targetIndex < 0 || targetIndex >= playlist.items.length) return
+
+  const ids = playlist.items.map((item) => item.id)
+  const [moved] = ids.splice(index, 1)
+  if (moved === undefined) return
+  ids.splice(targetIndex, 0, moved)
+
+  playlistError.value = null
+  try {
+    await reorderItems(playlist.id, ids)
+    if (queue.value.length && currentAudioId.value && ids.includes(currentAudioId.value)) {
+      queue.value = ids
+    }
+  } catch (error) {
+    playlistError.value = error instanceof Error ? error.message : 'Не удалось изменить порядок треков'
+  }
+}
+
+function handlePlayPlaylist(playlist: Playlist, startId?: number) {
+  const ids = playlist.items.map((item) => item.id)
+  if (!ids.length) return
+
+  if (startId && currentAudioId.value === startId) {
+    playPauseAudio(startId)
+    return
+  }
+  playPlaylist(ids, startId)
+}
+
+onMounted(() => {
   loadMaterials()
+  loadPlaylists()
 })
 </script>
 
@@ -143,16 +224,14 @@ onMounted(() =>{
     <Card>
       <CardHeader class="flex flex-row items-center gap-4 space-y-0">
         <Avatar class="size-16 border-2">
-          <AvatarImage src="" :alt="user.username"/>
-          <AvatarFallback class="text-lg font-bold"> {{ initials }} </AvatarFallback>
+          <AvatarImage src="" :alt="user.username" />
+          <AvatarFallback class="text-lg font-bold">{{ initials }}</AvatarFallback>
         </Avatar>
         <div class="space-y-1">
           <CardTitle class="text-xl">{{ user.username }}</CardTitle>
 
           <div class="flex flex-wrap gap-1.5 pt-1">
-            <Badge v-for="role in user.roles"
-                   :key="role"
-                   variant="secondary">
+            <Badge v-for="role in user.roles" :key="role" variant="secondary">
               {{ role }}
             </Badge>
           </div>
@@ -161,12 +240,15 @@ onMounted(() =>{
     </Card>
 
     <Tabs v-model="activeTab" class="w-full">
-      <TabsList class="grid w-full grid-cols-3">
+      <TabsList class="grid w-full grid-cols-4">
         <TabsTrigger value="general" class="cursor-pointer">
           Общие данные
         </TabsTrigger>
         <TabsTrigger value="podcasts" class="cursor-pointer">
           Мои подкасты
+        </TabsTrigger>
+        <TabsTrigger value="playlists" class="cursor-pointer">
+          Плейлисты
         </TabsTrigger>
         <TabsTrigger value="history" class="cursor-pointer">
           История
@@ -202,7 +284,6 @@ onMounted(() =>{
       </TabsContent>
 
       <TabsContent value="podcasts" class="mt-4 space-y-4">
-
         <Alert v-if="errorMessage" variant="destructive">
           <AlertCircle class="size-4" />
           <AlertTitle>Не удалось загрузить записи</AlertTitle>
@@ -213,9 +294,9 @@ onMounted(() =>{
         </Alert>
 
         <div class="flex items-center justify-between">
-          <h2 class="text-lg font-semibold tracking-tight">
+          <span class="text-lg font-semibold tracking-tight">
             Загруженные записи ({{ materials.length }})
-          </h2>
+          </span>
           <div class="flex gap-2">
             <Button
                 variant="outline"
@@ -248,14 +329,13 @@ onMounted(() =>{
 
             <Button as-child class="mt-2">
               <RouterLink to="/upload">
-                <Plus class="mr-2 size-4"/>
+                <Plus class="mr-2 size-4" />
                 Загрузить материал
               </RouterLink>
             </Button>
           </CardContent>
         </Card>
 
-        <!--...!-->
         <div v-else class="space-y-3">
           <Card
               v-for="item in materials"
@@ -265,7 +345,6 @@ onMounted(() =>{
               @click="handleCardClick(item)"
           >
             <CardContent class="p-4 sm:p-5 flex gap-4 items-start">
-
               <div class="relative size-16 sm:size-20 rounded-md overflow-hidden bg-muted flex items-center justify-center shrink-0 border">
                 <img
                     v-if="item.coverUrl"
@@ -277,18 +356,21 @@ onMounted(() =>{
 
                 <div
                     v-if="item.audioUrl"
-                    class="absolute inset-0 bg-black/40 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity duration-200"
+                    class="absolute inset-0 bg-black/40 flex items-center justify-center transition-opacity duration-200"
+                    :class="currentAudioId === item.id ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'"
                 >
-                  <Play class="size-6 text-white fill-white drop-shadow" />
+                  <Loader2 v-if="audioLoading && currentAudioId === item.id" class="size-6 text-white animate-spin" />
+                  <Pause v-else-if="isPlaying && currentAudioId === item.id" class="size-6 text-white fill-white" />
+                  <Play v-else class="size-6 text-white fill-white ml-0.5" />
                 </div>
               </div>
 
               <div class="flex-1 min-w-0 space-y-1.5">
-                <div class="flex flex-wrap items-center justify-between gap-2">
-                  <h3 class="font-semibold text-base truncate group-hover:text-primary transition-colors">
+                <div class="flex items-start justify-between gap-3">
+                  <h3 class="font-semibold text-base leading-snug line-clamp-2 group-hover:text-primary transition-colors">
                     {{ item.title }}
                   </h3>
-                  <div class="flex items-center gap-1.5">
+                  <div class="flex items-center gap-1.5 shrink-0 pt-0.5">
                     <Badge variant="outline">{{ item.categoryName }}</Badge>
                     <Badge :variant="formatStatus(item.status).variant">
                       {{ formatStatus(item.status).label }}
@@ -319,6 +401,212 @@ onMounted(() =>{
                     />
                     {{ refreshingId === item.id ? '...' : 'Обновить' }}
                   </Button>
+                </div>
+              </div>
+            </CardContent>
+          </Card>
+        </div>
+      </TabsContent>
+
+      <TabsContent value="playlists" class="mt-4 space-y-4">
+        <Alert v-if="playlistError" variant="destructive">
+          <AlertCircle class="size-4" />
+          <AlertTitle>Ошибка</AlertTitle>
+          <AlertDescription>{{ playlistError }}</AlertDescription>
+        </Alert>
+
+        <div class="flex gap-2">
+          <Input
+              v-model="newPlaylistName"
+              placeholder="Название нового плейлиста..."
+              maxlength="120"
+              class="flex-1"
+              @keyup.enter="handleCreatePlaylist"
+          />
+          <Button
+              :disabled="!newPlaylistName.trim() || creatingPlaylist"
+              class="gap-1.5 cursor-pointer shrink-0"
+              @click="handleCreatePlaylist"
+          >
+            <Loader2 v-if="creatingPlaylist" class="size-4 animate-spin" />
+            <Plus v-else class="size-4" />
+            <span>Создать</span>
+          </Button>
+        </div>
+
+        <div v-if="playlistsLoading && playlists.length === 0" class="space-y-3">
+          <div v-for="i in 2" :key="i" class="h-28 rounded-xl bg-muted/60 animate-pulse border" />
+        </div>
+
+        <Card v-else-if="playlists.length === 0" class="border-dashed">
+          <CardContent class="flex flex-col items-center justify-center text-center p-8 sm:p-12 space-y-3">
+            <ListMusic class="size-12 text-muted-foreground stroke-1" />
+            <div class="space-y-1">
+              <CardTitle class="text-lg">У вас пока нет плейлистов</CardTitle>
+              <CardDescription>
+                Создайте подборку выше и добавляйте понравившиеся записи прямо из каталога.
+              </CardDescription>
+            </div>
+          </CardContent>
+        </Card>
+
+        <div v-else class="space-y-4">
+          <Card v-for="playlist in playlists" :key="playlist.id">
+            <CardHeader class="pb-3">
+              <div class="flex items-center justify-between gap-3">
+                <div v-if="editingPlaylistId === playlist.id" class="flex items-center gap-2 flex-1">
+                  <Input
+                      v-model="editingPlaylistName"
+                      maxlength="120"
+                      class="h-8"
+                      @keyup.enter="saveRename(playlist.id)"
+                      @keyup.esc="cancelRename"
+                  />
+                  <Button
+                      size="icon"
+                      variant="ghost"
+                      class="size-8 shrink-0 cursor-pointer text-primary"
+                      :disabled="!editingPlaylistName.trim()"
+                      @click="saveRename(playlist.id)"
+                  >
+                    <Check class="size-4" />
+                  </Button>
+                  <Button
+                      size="icon"
+                      variant="ghost"
+                      class="size-8 shrink-0 cursor-pointer"
+                      @click="cancelRename"
+                  >
+                    <X class="size-4" />
+                  </Button>
+                </div>
+
+                <div v-else class="min-w-0">
+                  <CardTitle class="text-base truncate">{{ playlist.name }}</CardTitle>
+                  <CardDescription class="text-xs mt-0.5">
+                    Треков: {{ playlist.items.length }}
+                  </CardDescription>
+                </div>
+
+                <div v-if="editingPlaylistId !== playlist.id" class="flex items-center gap-1.5 shrink-0">
+                  <Button
+                      size="sm"
+                      variant="secondary"
+                      class="gap-1.5 cursor-pointer"
+                      :disabled="playlist.items.length === 0"
+                      @click="handlePlayPlaylist(playlist)"
+                  >
+                    <Play class="size-3.5 fill-current" />
+                    <span class="hidden sm:inline">Слушать</span>
+                  </Button>
+
+                  <Button
+                      size="icon"
+                      variant="ghost"
+                      class="size-8 cursor-pointer"
+                      title="Переименовать"
+                      @click="startRename(playlist)"
+                  >
+                    <Pencil class="size-4" />
+                  </Button>
+
+                  <Button
+                      size="icon"
+                      variant="ghost"
+                      class="size-8 text-destructive hover:text-destructive hover:bg-destructive/10 cursor-pointer"
+                      title="Удалить плейлист"
+                      @click="handleDeletePlaylist(playlist.id)"
+                  >
+                    <Trash2 class="size-4" />
+                  </Button>
+                </div>
+              </div>
+            </CardHeader>
+
+            <CardContent>
+              <p v-if="playlist.items.length === 0" class="text-xs text-muted-foreground py-2">
+                В этом плейлисте пока нет записей.
+              </p>
+
+              <div v-else class="divide-y rounded-lg border">
+                <div
+                    v-for="(track, index) in playlist.items"
+                    :key="track.id"
+                    class="flex items-center justify-between gap-3 p-2.5 hover:bg-accent/40 transition-colors"
+                >
+                  <div
+                      class="flex items-center gap-3 min-w-0 flex-1 cursor-pointer group"
+                      @click="handlePlayPlaylist(playlist, track.id)"
+                  >
+                    <div class="relative size-10 rounded overflow-hidden bg-muted flex items-center justify-center shrink-0 border">
+                      <img
+                          v-if="track.coverUrl"
+                          :src="track.coverUrl"
+                          :alt="track.title"
+                          class="size-full object-cover"
+                      />
+                      <FileAudio v-else class="size-4 text-muted-foreground" />
+
+                      <div
+                          class="absolute inset-0 bg-black/40 flex items-center justify-center transition-opacity"
+                          :class="currentAudioId === track.id ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'"
+                      >
+                        <Loader2
+                            v-if="audioLoading && currentAudioId === track.id"
+                            class="size-4 text-white animate-spin"
+                        />
+                        <Pause
+                            v-else-if="isPlaying && currentAudioId === track.id"
+                            class="size-4 text-white fill-white"
+                        />
+                        <Play v-else class="size-4 text-white fill-white ml-0.5" />
+                      </div>
+                    </div>
+
+                    <div class="min-w-0">
+                      <p
+                          class="text-sm font-medium truncate transition-colors"
+                          :class="currentAudioId === track.id ? 'text-primary' : 'group-hover:text-primary'"
+                      >
+                        {{ track.title }}
+                      </p>
+                      <p class="text-xs text-muted-foreground truncate">
+                        {{ track.authorName }}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div class="flex items-center gap-0.5 shrink-0">
+                    <Button
+                        size="icon"
+                        variant="ghost"
+                        class="size-7 cursor-pointer"
+                        title="Переместить выше"
+                        :disabled="index === 0"
+                        @click="moveTrack(playlist, index, -1)"
+                    >
+                      <ArrowUp class="size-3.5" />
+                    </Button>
+                    <Button
+                        size="icon"
+                        variant="ghost"
+                        class="size-7 cursor-pointer"
+                        title="Переместить ниже"
+                        :disabled="index === playlist.items.length - 1"
+                        @click="moveTrack(playlist, index, 1)"
+                    >
+                      <ArrowDown class="size-3.5" />
+                    </Button>
+                    <Button
+                        size="icon"
+                        variant="ghost"
+                        class="size-7 text-muted-foreground hover:text-destructive cursor-pointer"
+                        title="Убрать из плейлиста"
+                        @click="handleRemoveTrack(playlist.id, track.id)"
+                    >
+                      <X class="size-3.5" />
+                    </Button>
+                  </div>
                 </div>
               </div>
             </CardContent>

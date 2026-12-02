@@ -1,6 +1,6 @@
 server:
   port: 8080
-
+  forward-headers-strategy: native
 frontend:
   url: ${FRONTEND_URL:http://localhost:5173}
 
@@ -49,3 +49,7 @@ spring:
     hibernate:
       ddl-auto: validate
     open-in-view: false
+  sql:
+    init:
+      mode: always
+      schema-locations: classpath:db/changelog/changes/002-create-playlists.sql

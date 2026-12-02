@@ -1,4 +1,5 @@
 import {ref} from "vue";
+import { request } from "./api";
 
 export interface UserState {
     isAuthenticated: boolean;
@@ -32,23 +33,15 @@ const user = ref<UserState>({
 
 async function authStatus() {
     try {
-        const response = await fetch(backendUrl + "/rest-api/auth/status", {
-            credentials: "include",
-        });
-
-        if (response.ok) {
-            const data: AuthResponse = await response.json();
-            user.value = {
-                isAuthenticated: true,
-                id: data.id,
-                username: data.username,
-                email: data.email,
-                firstName: data.firstName,
-                lastName: data.lastName,
-                roles: data.roles,
-            };
-        } else {
-            resetAuth()
+        const data = await request<AuthResponse>("/rest-api/auth/status");
+        user.value = {
+            isAuthenticated: true,
+            id: data.id,
+            username: data.username,
+            email: data.email,
+            firstName: data.firstName,
+            lastName: data.lastName,
+            roles: data.roles,
         }
     } catch (error) {
         console.log("Ошибка проверки авторизации: " + error);
@@ -58,6 +51,18 @@ async function authStatus() {
 
 function isAuthenticated() {
     return user.value.isAuthenticated
+}
+
+function hasRole(role: string): boolean {
+    return user.value.isAuthenticated && user.value.roles.includes(role);
+}
+
+// function hasAnyRole(...roles: string[]): boolean {
+//     return user.value.isAuthenticated && roles.some(role => user.value.roles.includes(role));
+// }
+
+function isModerator(): boolean {
+    return hasRole("MODERATOR");
 }
 
 async function registration() {
@@ -89,6 +94,7 @@ export function authService() {
     return {
         user,
         isAuthenticated,
+        isModerator,
         authStatus,
         login,
         registration,
