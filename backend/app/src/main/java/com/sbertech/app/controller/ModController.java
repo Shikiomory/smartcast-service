@@ -1,6 +1,7 @@
 package com.sbertech.app.controller;
 
 
+import com.sbertech.app.entity.ContentStatus;
 import com.sbertech.core.dto.ComplainDto;
 import com.sbertech.core.dto.ComplainResponseDto;
 import com.sbertech.core.dto.MaterialDto;
@@ -29,6 +30,10 @@ public class ModController {
         return ResponseEntity.noContent().build();
     }
 
+    @PostMapping("/unpublish/{id}")
+    public ResponseEntity<MaterialDto> unpublishMaterial(@PathVariable Long id) {
+        return ResponseEntity.ok(moderationService.unpublishMaterial(id));
+    }
 
     //одобрение/неодобрение (надо будет в 1 объединить эндпоинт)
     @PostMapping("/approve/{id}")
@@ -44,8 +49,9 @@ public class ModController {
 
     //получение списка материалов (тоже в один эндпоинт можно с фильтрами)
     @GetMapping("/materials")
-    public ResponseEntity<List<MaterialDto>> getMaterials() {
-        return ResponseEntity.ok(moderationService.getPendingMaterials());
+    public ResponseEntity<List<MaterialDto>> getMaterials(
+            @RequestParam(defaultValue = "PENDING_MODERATION") ContentStatus status) {
+        return ResponseEntity.ok(moderationService.getMaterials(status));
     }
 
     @GetMapping("/materials/{id}")
