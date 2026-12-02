@@ -1,4 +1,4 @@
-import {ref} from "vue";
+import {computed, ref} from "vue";
 import { Howl } from "howler";
 import type { MaterialDetails } from '../types/material'
 import { request } from './api'
@@ -10,9 +10,23 @@ const currentTime = ref<number | null>(null)
 const currentAudioId = ref<number | null>(null)
 const currentTitle = ref('')
 const loading = ref(false)
+const queue = ref<number[]>([])
 
 let sound: Howl | null = null;
 let timer: number | null = null;
+
+const currentIndex = computed(() => {
+    if (!currentAudioId.value) return -1
+    return queue.value.indexOf(currentAudioId.value)
+})
+
+const hasNext = computed(() => {
+    return currentIndex.value !== -1 && currentIndex.value < queue.value.length - 1
+})
+
+const hasPrev = computed(() => {
+    return currentIndex.value > 0
+})
 
 function startTimer() {
     if (!timer) {
@@ -42,18 +56,26 @@ function initAudio(url: string) {
         volume: volume.value,
         html5: true,
         onload: () => { duration.value = sound?.duration() ?? null },
-        onplay: () => { startTimer(), isPlaying.value = true },
-        onpause: () => { stopTimer(), isPlaying.value = false },
-        onend: () => { stopTimer(), isPlaying.value = false },
+        onplay: () => { startTimer(); isPlaying.value = true },
+        onpause: () => { stopTimer(); isPlaying.value = false },
+        onend: () => { stopTimer(); isPlaying.value = false; playNext() },
     });
 
 }
-async function playAudio(id?: number) {
+async function playAudio(id?: number, fromQueue = false) {
+    if (id && !fromQueue) {
+        queue.value = []
+    }
+
     if (id && currentAudioId.value !== id) {
         loading.value = true
         currentAudioId.value = id
+        currentTime.value = 0
+        duration.value = null
+
         try {
             const data = await request<MaterialDetails>(`/rest-api/public/materials/${id}`)
+
             if (data.audioUrl) {
                 currentTitle.value = data.title
                 initAudio(data.audioUrl)
@@ -79,9 +101,34 @@ function playPauseAudio(id?: number) {
     if (isPlaying.value && currentAudioId.value === targetId) {
         pauseAudio();
     } else {
-        void playAudio(targetId)
+        void playAudio(targetId, !id)
     }
 }
+
+//плейлисты
+function playPlaylist(ids: number[], startId?: number) {
+    if (!ids.length) return
+    queue.value = [...ids]
+    const targetId = startId && ids.includes(startId) ? startId : ids[0]
+    void playAudio(targetId, true)
+}
+
+function playNext() {
+    if (!hasNext.value) return
+    const nextId = queue.value[currentIndex.value + 1]
+    void playAudio(nextId, true)
+}
+
+function playPrev() {
+    if ((currentTime.value ?? 0) > 3) {
+        seekAudio(0)
+        return
+    }
+    if (!hasPrev.value) return
+    const prevId = queue.value[currentIndex.value - 1]
+    void playAudio(prevId, true)
+}
+
 
 function seekAudio(value: number) {
     sound?.seek(value)
@@ -112,7 +159,13 @@ export function audioService() {
         currentAudioId,
         currentTitle,
         loading,
+        queue,
+        hasNext,
+        hasPrev,
         playAudio,
+        playPlaylist,
+        playNext,
+        playPrev,
         playPauseAudio,
         pauseAudio,
         seekAudio,

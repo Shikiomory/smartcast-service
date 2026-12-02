@@ -1,38 +1,55 @@
 <script setup lang="ts">
-// import HelloWorld from './components/HelloWorld.vue'
-import {Play, Pause, Search, LogOut, Loader2, ShieldCheck} from "@lucide/vue"
+import { Play, Pause, Search, LogOut, Loader2, ShieldCheck, SkipBack, SkipForward } from "@lucide/vue"
 import { RouterView, RouterLink } from 'vue-router'
+import { computed, onMounted } from "vue"
 import { authService } from "./composables/authService"
 import { audioService } from "./composables/audioService"
-import {computed, onMounted} from "vue"
+import { playlistService } from "./composables/playlistService"
 
-import { Slider,} from "@/components/ui/slider"
-import {Input} from "@/components/ui/input";
-import {Button} from "@/components/ui/button";
+import { Slider } from "@/components/ui/slider"
+import { Input } from "@/components/ui/input"
+import { Button } from "@/components/ui/button"
 
 const { login, registration, logout, isAuthenticated, authStatus, isModerator } = authService()
-const { isPlaying, duration, currentTime, currentAudioId, currentTitle, loading, formatTime, playPauseAudio, seekAudio } = audioService();
+const {
+  isPlaying,
+  duration,
+  currentTime,
+  currentAudioId,
+  currentTitle,
+  loading,
+  hasNext,
+  hasPrev,
+  playNext,
+  playPrev,
+  formatTime,
+  playPauseAudio,
+  seekAudio,
+} = audioService()
+const { clearPlaylists } = playlistService()
 
 const progressValue = computed({
   get() {
     return [currentTime.value ?? 0]
   },
-
   set(value: number[]) {
-    if (value) {
+    if (value && value[0] !== undefined) {
       seekAudio(value[0])
     }
   }
 })
 
+function handleLogout() {
+  clearPlaylists()
+  logout()
+}
+
 onMounted(() => {
   authStatus()
 })
-
 </script>
 
 <template>
-
   <div class="min-h-screen flex flex-col bg-background text-foreground">
     <header class="sticky top-0 z-40 w-full border-b bg-background">
       <div class="container flex h-16 items-center justify-between gap-4 px-4 sm:px-8 mx-auto max-w-7xl">
@@ -46,7 +63,6 @@ onMounted(() => {
           <Search class="absolute left-3 top-1/2 -translate-y-1/2 size-4 text-muted-foreground" />
           <Input type="search" placeholder="Поиск..." class="pl-9 h-9 w-full bg-muted/40 rounded-full"/>
         </div>
-
 
         <nav class="flex items-center gap-6 text-sm font-medium">
           <RouterLink to="/" class="text-muted-foreground transition-colors hover:text-foreground" active-class="!text-foreground font-semibold">
@@ -73,7 +89,7 @@ onMounted(() => {
             </Button>
           </template>
 
-          <Button v-else variant="outline" size="sm" class="gap-1.5 cursor-pointer" @click="logout">
+          <Button v-else variant="outline" size="sm" class="gap-1.5 cursor-pointer" @click="handleLogout">
             <LogOut class="size-4" />
             <span class="hidden sm:inline">Выйти</span>
           </Button>
@@ -84,23 +100,49 @@ onMounted(() => {
     <main class="flex-1" :class="{ 'pb-28': currentAudioId !== null }">
       <RouterView />
     </main>
-    <aside v-if="currentAudioId !== null"
-        class="fixed bottom-6 inset-x-4 mx-auto max-w-2xl z-50 flex items-center gap-4 px-6 py-2.5 rounded-full border bg-card/90 backdrop-blur shadow-lg">
-      <Button
-          size="icon"
-          class="size-10 rounded-full shrink-0 shadow-md"
-          :disabled="loading"
-          @click="playPauseAudio()"
-      >
-        <Loader2 v-if="loading" class="size-4 animate-spin" />
-        <Pause v-else-if="isPlaying" class="size-4 fill-current" />
-        <Play v-else class="size-4 fill-current ml-0.5" />
-      </Button>
+
+    <aside
+        v-if="currentAudioId !== null"
+        class="fixed bottom-6 inset-x-4 mx-auto max-w-2xl z-50 flex items-center gap-3 sm:gap-4 px-4 sm:px-6 py-2.5 rounded-full border bg-card/90 backdrop-blur shadow-lg"
+    >
+      <div class="flex items-center gap-1 shrink-0">
+        <Button
+            variant="ghost"
+            size="icon"
+            class="size-8 rounded-full cursor-pointer"
+            :disabled="loading || (!hasPrev && (currentTime ?? 0) <= 3)"
+            @click="playPrev"
+        >
+          <SkipBack class="size-4" />
+        </Button>
+
+        <Button
+            size="icon"
+            class="size-10 rounded-full shrink-0 shadow-md cursor-pointer"
+            :disabled="loading"
+            @click="playPauseAudio()"
+        >
+          <Loader2 v-if="loading" class="size-4 animate-spin" />
+          <Pause v-else-if="isPlaying" class="size-4 fill-current" />
+          <Play v-else class="size-4 fill-current ml-0.5" />
+        </Button>
+
+        <Button
+            variant="ghost"
+            size="icon"
+            class="size-8 rounded-full cursor-pointer"
+            :disabled="loading || !hasNext"
+            @click="playNext"
+        >
+          <SkipForward class="size-4" />
+        </Button>
+      </div>
+
       <div class="flex-1 min-w-0 flex flex-col gap-1">
         <div class="flex items-center justify-between text-xs gap-2">
-      <span class="font-medium truncate max-w-xs sm:max-w-md text-foreground">
-        {{ currentTitle || 'Аудиозапись' }}
-      </span>
+          <span class="font-medium truncate max-w-xs sm:max-w-md text-foreground">
+            {{ currentTitle || 'Аудиозапись' }}
+          </span>
           <div class="flex items-center gap-1 text-xs font-mono text-muted-foreground shrink-0 select-none">
             <span>{{ formatTime(currentTime) }}</span>
             <span class="opacity-40">/</span>
@@ -117,6 +159,5 @@ onMounted(() => {
         />
       </div>
     </aside>
-
   </div>
 </template>

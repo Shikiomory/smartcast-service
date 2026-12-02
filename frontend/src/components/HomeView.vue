@@ -1,13 +1,26 @@
 <script setup lang="ts">
 
-import { FileAudio, Play, Pause, AlertCircle, Inbox, Loader2} from "@lucide/vue";
-import {onMounted, ref} from "vue";
+import { FileAudio, Play, Pause, AlertCircle, Inbox, Loader2, ListPlus, Check } from "@lucide/vue";
+import { onMounted, ref, watch } from "vue";
+import { RouterLink } from "vue-router";
 import { audioService } from "../composables/audioService.ts";
-import {Card, CardDescription, CardFooter, CardHeader, CardTitle} from "@/components/ui/card";
+import { authService } from "../composables/authService";
+import { playlistService } from "../composables/playlistService";
+import { Card, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
-const {playPauseAudio, formatTime, currentAudioId, loading: audioLoading, isPlaying} = audioService();
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
+const { playPauseAudio, formatTime, currentAudioId, loading: audioLoading, isPlaying } = audioService();
+const { isAuthenticated } = authService();
+const { playlists, loadPlaylists, hasItem, toggleItem } = playlistService();
 import { request } from "../composables/api"
 import type { Material } from "../types/material"
 
@@ -35,7 +48,7 @@ async function loadMaterials() {
   try {
     materials.value = await request<Material[]>("/rest-api/public/materials");
   } catch (error) {
-    errorMessage.value = error instanceof Error ? error.message :"Не удалось загрузить материалы";
+    errorMessage.value = error instanceof Error ? error.message : "Не удалось загрузить материалы";
     console.log(errorMessage.value);
   } finally {
     loading.value = false
@@ -45,6 +58,16 @@ async function loadMaterials() {
 function handleCardClick(materialId: number) {
   playPauseAudio(materialId)
 }
+
+watch(
+    () => isAuthenticated(),
+    (authenticated) => {
+      if (authenticated && playlists.value.length === 0) {
+        loadPlaylists()
+      }
+    },
+    { immediate: true }
+)
 
 onMounted(() => {
   loadMaterials();
@@ -89,12 +112,51 @@ onMounted(() => {
           <img v-if="item.coverUrl" :src="item.coverUrl" :alt="item.title" class="size-full object-cover transition-transform duration-300 group-hover:scale-105"/>
           <FileAudio v-else class="size-12 text-muted-foreground transition-transform duration-300 group-hover:scale-105" />
 
+          <div v-if="isAuthenticated()" class="absolute top-2.5 left-2.5 z-10" @click.stop>
+            <DropdownMenu>
+              <DropdownMenuTrigger as-child>
+                <Button
+                    variant="secondary"
+                    size="icon"
+                    class="size-7 rounded-full bg-background/80 backdrop-blur shadow-sm hover:bg-background cursor-pointer"
+                    title="Добавить в плейлист"
+                    @click.stop
+                >
+                  <ListPlus class="size-3.5" />
+                </Button>
+              </DropdownMenuTrigger>
+
+              <DropdownMenuContent align="start" class="w-52">
+                <DropdownMenuLabel class="text-xs">Добавить в плейлист</DropdownMenuLabel>
+                <DropdownMenuSeparator />
+
+                <template v-if="playlists.length > 0">
+                  <DropdownMenuItem
+                      v-for="playlist in playlists"
+                      :key="playlist.id"
+                      class="flex items-center justify-between gap-2 cursor-pointer"
+                      @click="toggleItem(playlist.id, item.id)"
+                  >
+                    <span class="truncate">{{ playlist.name }}</span>
+                    <Check v-if="hasItem(playlist, item.id)" class="size-4 text-primary shrink-0" />
+                  </DropdownMenuItem>
+                </template>
+
+                <DropdownMenuItem v-else as-child>
+                  <RouterLink to="/profile?tab=playlists" class="text-xs text-muted-foreground cursor-pointer">
+                    Создать плейлист
+                  </RouterLink>
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </div>
+
           <Badge variant="secondary" class="absolute top-2.5 right-2.5 z-10 text-[10px] px-1.5 py-0 bg-background/80 backdrop-blur shadow-sm pointer-events-none">
             {{ item.categoryName }}
           </Badge>
 
           <div class="absolute inset-0 bg-black/40 flex items-center justify-center transition-opacity duration-200"
-              :class="currentAudioId === item.id ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'">
+               :class="currentAudioId === item.id ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'">
             <Loader2 v-if="audioLoading && currentAudioId === item.id" class="size-6 animate-spin"/>
             <Pause v-else-if="isPlaying && currentAudioId === item.id" class="size-6 fill-current"/>
             <Play v-else class="size-6 fill-current ml-0.5" />

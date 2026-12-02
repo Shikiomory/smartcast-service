@@ -21,6 +21,12 @@ export interface Category {
     description?: string | null
 }
 
+export interface Playlist {
+    id: number
+    name: string
+    items: Material[]
+}
+
 export interface Material {
     id: number
     title: string
