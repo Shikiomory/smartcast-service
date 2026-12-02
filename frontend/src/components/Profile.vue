@@ -3,32 +3,22 @@ import {computed, onMounted, ref, watch} from 'vue'
 import { authService } from '../composables/authService'
 import { RouterLink, useRouter, useRoute } from "vue-router";
 import { audioService } from '../composables/audioService'
+import { type MaterialDetails, formatStatus } from "../types/material";
+import { request } from "../composables/api";
 
-import {Mic, Plus, History, AlertCircle, RotateCw, Clock, FileAudio, Play} from "@lucide/vue";
+import {Mic, Plus, History, AlertCircle, RotateCw, Clock, FileAudio, Play, Pause, Loader2} from "@lucide/vue";
+
 import {Card, CardContent, CardDescription, CardHeader, CardTitle} from "@/components/ui/card";
 import {Avatar, AvatarImage, AvatarFallback} from "@/components/ui/avatar";
 import {Tabs, TabsContent, TabsList, TabsTrigger} from "@/components/ui/tabs"
 import {Badge} from "@/components/ui/badge";
 import {Separator} from "@/components/ui/separator";
 import {Button} from "@/components/ui/button";
-import axios from "axios";
+
 import {Alert, AlertDescription, AlertTitle} from "@/components/ui/alert";
 
-const backendUrl = (import.meta.env.VITE_API_URL || 'http://localhost:8080')
-const {playPauseAudio} = audioService();
+const {playPauseAudio, currentAudioId, isPlaying, loading: audioLoading} = audioService();
 //.
-interface Material {
-  id: number
-  title: string
-  description: string | null
-  type: string
-  status: string
-  authorName: string
-  categoryName: string
-  coverUrl: string | null
-  audioUrl: string | null
-  linksExpireAt: string | null
-}
 
 const router = useRouter()
 const route = useRoute()
@@ -52,67 +42,39 @@ watch(() => route.query.tab, (newTab) => {
 })
 
 //.
-const materials = ref<Material[]>([])
+const materials = ref<MaterialDetails[]>([])
 const isLoading = ref(false)
 const errorMessage = ref<string | null>(null)
 const refreshingId = ref<number | null>(null)
 
 //.
 async function loadMaterials() {
-
   isLoading.value = true
   errorMessage.value = null
 
   try {
-    const response = await axios.get<Material[]>(`${backendUrl}/rest-api/author/materials`, {
-      withCredentials: true,
-    })
-    materials.value = response.data
-  } catch (error: any) {
-    errorMessage.value =
-        error.response?.data?.detail ||
-        error.response?.data?.message ||
-        'Не удалось загрузить список материалов.'
+    materials.value = await request<MaterialDetails[]>('/rest-api/author/materials')
+  } catch (error) {
+    errorMessage.value = error instanceof Error ? error.message : "Не удалось загрузить материалы"
   } finally {
     isLoading.value = false
   }
+
 }
 
 //.
 async function refreshLinks(id: number) {
   refreshingId.value = id
   try {
-    const response = await axios.get<Material>(
-        `${backendUrl}/rest-api/author/materials/${id}`,
-        { withCredentials: true }
-    )
+    const updated = await request<MaterialDetails>(`/rest-api/author/materials/${id}`)
     const index = materials.value.findIndex((m) => m.id === id)
     if (index !== -1) {
-      materials.value[index] = response.data
+      materials.value[index] = updated
     }
   } catch (error) {
     console.error('Ошибка обновления ссылки:', error)
   } finally {
     refreshingId.value = null
-  }
-}
-
-//.
-function formatStatus(status: string) {
-  switch (status) {
-    case 'PUBLISHED':
-      return { label: 'Опубликовано', variant: 'default' as const }
-    case 'PENDING_MODERATION':
-      return { label: 'На модерации', variant: 'secondary' as const }
-    case 'PROCESSING':
-    case 'UPLOADING':
-      return { label: 'В обработке', variant: 'outline' as const }
-    case 'REJECTED':
-      return { label: 'Отклонено', variant: 'destructive' as const }
-    case 'DRAFT':
-      return { label: 'Черновик', variant: 'outline' as const }
-    default:
-      return { label: status, variant: 'outline' as const }
   }
 }
 
@@ -124,12 +86,8 @@ function formatExpiration(value: string) {
   })
 }
 
-function handleCardClick(item: Material) {
-  if (!item.audioUrl) {
-    console.warn('Аудиофайл еще не готов или ссылка отсутствует:', item.title)
-    return
-  }
-  playPauseAudio(item.audioUrl)
+function handleCardClick(item: MaterialDetails) {
+  playPauseAudio(item.id)
 }
 
 //.
@@ -213,9 +171,9 @@ onMounted(() =>{
         </Alert>
 
         <div class="flex items-center justify-between">
-          <h2 class="text-lg font-semibold tracking-tight">
+          <span class="text-lg font-semibold tracking-tight">
             Загруженные записи ({{ materials.length }})
-          </h2>
+          </span>
           <div class="flex gap-2">
             <Button
                 variant="outline"
@@ -275,11 +233,11 @@ onMounted(() =>{
                 />
                 <FileAudio v-else class="size-7 text-muted-foreground" />
 
-                <div
-                    v-if="item.audioUrl"
-                    class="absolute inset-0 bg-black/40 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity duration-200"
-                >
-                  <Play class="size-6 text-white fill-white drop-shadow" />
+                <div class="absolute inset-0 bg-black/40 flex items-center justify-center transition-opacity duration-200"
+                    :class="currentAudioId === item.id ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'">
+                  <Loader2 v-if="audioLoading && currentAudioId === item.id" class="size-6 text-white animate-spin"/>
+                  <Pause v-else-if="isPlaying && currentAudioId === item.id" class="size-6 text-white fill-white"/>
+                  <Play v-else class="size-6 text-white fill-white ml-0.5"/>
                 </div>
               </div>
 
