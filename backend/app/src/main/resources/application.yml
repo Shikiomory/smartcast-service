@@ -1,6 +1,17 @@
 server:
   port: 8080
 
+management:
+  server:
+    port: 8081
+    address: ${MANAGEMENT_ADDRESS:127.0.0.1}
+  endpoints:
+    web:
+      exposure:
+        include: prometheus
+      discovery:
+        enabled: false
+
 frontend:
   url: ${FRONTEND_URL:http://localhost:5173}
 
@@ -14,6 +25,10 @@ keycloak:
     client-secret: SHOCgvs6fkpTVTf2NDXNfa3Omk73VnK3srgkaMVbhoSKLLOJ8oCF0RRJvAF3Y4EqAFWwEXnO7x7zJltSU8fXYO
 
 spring:
+  sql:
+    init:
+      mode: always
+      schema-locations: classpath:db/changelog/changes/003-create-account-access.sql
   config:
     import: classpath:application-media.yml
   servlet:

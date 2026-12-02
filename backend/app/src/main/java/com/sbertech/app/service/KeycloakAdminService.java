@@ -1,18 +1,33 @@
 package com.sbertech.app.service;
 
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+import com.sbertech.core.RoleEnum;
+import com.sbertech.core.dto.AdminUserDto;
 import com.sbertech.core.dto.RegisterRequestDto;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.*;
+import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.util.MultiValueMap;
+import org.springframework.web.client.HttpClientErrorException;
+import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.RestTemplate;
+import org.springframework.web.server.ResponseStatusException;
+import org.springframework.web.util.UriComponentsBuilder;
 
+import java.net.URI;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 @Service
 public class KeycloakAdminService {
+    private static final int KEYCLOAK_PAGE_SIZE = 100;
 
     @Value("${keycloak.admin.server-url}")
     private String serverUrl;
@@ -26,7 +41,183 @@ public class KeycloakAdminService {
     @Value("${keycloak.admin.client-secret}")
     private String clientSecret;
 
-    private final RestTemplate restTemplate = new RestTemplate();
+    private final RestTemplate restTemplate;
+
+    public KeycloakAdminService() {
+        var requestFactory = new SimpleClientHttpRequestFactory();
+        requestFactory.setConnectTimeout(Duration.ofSeconds(3));
+        requestFactory.setReadTimeout(Duration.ofSeconds(5));
+        restTemplate = new RestTemplate(requestFactory);
+    }
+
+    public List<AdminUserDto> getUsers(String search, int offset, int limit) {
+        var uri = userPage(offset, limit, "users");
+        URI target = search.isEmpty()
+                ? uri.build().encode().toUri()
+                : uri.queryParam("search", "{search}").encode().buildAndExpand(search).toUri();
+        return readUsers(target);
+    }
+
+    public List<AdminUserDto> getUsersByRole(RoleEnum role, int offset, int limit) {
+        if (role == RoleEnum.USER) {
+            return getListeners(offset, limit);
+        }
+        return readUsers(userPage(offset, limit, "roles", role.name(), "users").build().encode().toUri());
+    }
+
+    private List<AdminUserDto> getListeners(int offset, int limit) {
+        HttpHeaders headers = adminHeaders();
+        List<AdminUserDto> page = new ArrayList<>();
+        int skipped = 0;
+        // Keycloak's role members endpoint does not include users who inherit USER via the default role.
+        for (int first = 0; ; first += KEYCLOAK_PAGE_SIZE) {
+            var uri = userPage(first, KEYCLOAK_PAGE_SIZE, "users").build().encode().toUri();
+            KeycloakUser[] users = readUserPage(uri, headers);
+            for (KeycloakUser user : users) {
+                if (isServiceAccount(user)) {
+                    continue;
+                }
+                AdminUserDto account = toAdminUser(user, headers);
+                if (account.roles().contains(RoleEnum.USER) && skipped++ >= offset) {
+                    page.add(account);
+                    if (page.size() == limit) {
+                        return page;
+                    }
+                }
+            }
+            if (users.length < KEYCLOAK_PAGE_SIZE) {
+                return page;
+            }
+        }
+    }
+
+    public void setUserEnabled(String id, boolean enabled) {
+        HttpHeaders headers = adminHeaders();
+        KeycloakUser user = readUser(id, headers);
+        if (isServiceAccount(user)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Состояние сервисного аккаунта изменять нельзя");
+        }
+
+        headers.setContentType(MediaType.APPLICATION_JSON);
+        try {
+            restTemplate.exchange(adminUri("users", id), HttpMethod.PUT,
+                    new HttpEntity<>(Map.of("enabled", enabled), headers), Void.class);
+        } catch (HttpClientErrorException.NotFound error) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Пользователь не найден", error);
+        } catch (RestClientException error) {
+            throw keycloakFailure(error);
+        }
+    }
+
+    public void logoutUser(String id) {
+        HttpHeaders headers = adminHeaders();
+        try {
+            restTemplate.exchange(adminUri("users", id, "logout"), HttpMethod.POST,
+                    new HttpEntity<>(headers), Void.class);
+        } catch (RestClientException error) {
+            throw keycloakFailure(error);
+        }
+    }
+
+    private List<AdminUserDto> readUsers(URI uri) {
+        HttpHeaders headers = adminHeaders();
+        return Arrays.stream(readUserPage(uri, headers))
+                .filter(user -> !isServiceAccount(user))
+                .map(user -> toAdminUser(user, headers))
+                .toList();
+    }
+
+    private KeycloakUser[] readUserPage(URI uri, HttpHeaders headers) {
+        try {
+            KeycloakUser[] users = restTemplate.exchange(uri, HttpMethod.GET,
+                    new HttpEntity<>(headers), KeycloakUser[].class).getBody();
+            if (users == null) {
+                throw keycloakFailure(null);
+            }
+            return users;
+        } catch (RestClientException error) {
+            throw keycloakFailure(error);
+        }
+    }
+
+    private AdminUserDto toAdminUser(KeycloakUser user, HttpHeaders headers) {
+        try {
+            return new AdminUserDto(user.id(), user.username(), user.email(), user.firstName(), user.lastName(),
+                    readRoles(user.id(), headers), Boolean.FALSE.equals(user.enabled()));
+        } catch (RestClientException error) {
+            throw keycloakFailure(error);
+        }
+    }
+
+    private KeycloakUser readUser(String id, HttpHeaders headers) {
+        try {
+            KeycloakUser user = restTemplate.exchange(adminUri("users", id), HttpMethod.GET,
+                    new HttpEntity<>(headers), KeycloakUser.class).getBody();
+            if (user == null) {
+                throw keycloakFailure(null);
+            }
+            return user;
+        } catch (HttpClientErrorException.NotFound error) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Пользователь не найден", error);
+        } catch (RestClientException error) {
+            throw keycloakFailure(error);
+        }
+    }
+
+    private Set<RoleEnum> readRoles(String userId, HttpHeaders headers) {
+        KeycloakRole[] roles = restTemplate.exchange(
+                adminUri("users", userId, "role-mappings", "realm", "composite"), HttpMethod.GET,
+                new HttpEntity<>(headers), KeycloakRole[].class).getBody();
+        if (roles == null) {
+            throw keycloakFailure(null);
+        }
+        Set<String> names = Arrays.stream(roles).map(KeycloakRole::name).collect(Collectors.toSet());
+        if (names.contains("LISTENER")) {
+            names.add(RoleEnum.USER.name());
+        }
+        return Arrays.stream(RoleEnum.values()).filter(role -> names.contains(role.name()))
+                .collect(Collectors.toUnmodifiableSet());
+    }
+
+    private boolean isServiceAccount(KeycloakUser user) {
+        return user.serviceAccountClientId() != null
+                || ("service-account-" + clientId).equals(user.username());
+    }
+
+    private HttpHeaders adminHeaders() {
+        var headers = new HttpHeaders();
+        try {
+            headers.setBearerAuth(getAdminToken());
+        } catch (RestClientException error) {
+            throw keycloakFailure(error);
+        }
+        return headers;
+    }
+
+    private UriComponentsBuilder userPage(int offset, int limit, String... path) {
+        return adminPath(path).queryParam("first", offset).queryParam("max", limit);
+    }
+
+    private URI adminUri(String... path) {
+        return adminPath(path).build().encode().toUri();
+    }
+
+    private UriComponentsBuilder adminPath(String... path) {
+        return UriComponentsBuilder.fromUriString(serverUrl)
+                .pathSegment("admin", "realms", realm)
+                .pathSegment(path);
+    }
+
+    private ResponseStatusException keycloakFailure(Throwable cause) {
+        return new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Ошибка при обращении к Keycloak", cause);
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    private record KeycloakUser(String id, String username, String email, String firstName, String lastName,
+                                Boolean enabled, String serviceAccountClientId) {}
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    private record KeycloakRole(String name) {}
 
     /*  админский токен  */
     private String getAdminToken() {
@@ -45,7 +236,7 @@ public class KeycloakAdminService {
         ResponseEntity<Map> response = restTemplate.postForEntity(url, request, Map.class);
 
         if (response.getBody() == null || !response.getBody().containsKey("access_token")) {
-            throw new RuntimeException("Не удалось получить админский токен Keycloak");
+            throw keycloakFailure(null);
         }
 
         return (String) response.getBody().get("access_token");

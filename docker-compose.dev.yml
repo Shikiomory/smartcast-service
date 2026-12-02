@@ -23,6 +23,7 @@ services:
 
     environment:
       - SPRING_PROFILES_ACTIVE=dev
+      - MANAGEMENT_ADDRESS=0.0.0.0
       - KEYCLOAK_INTERNAL_URL=http://keycloak:8080
       - KEYCLOAK_EXTERNAL_URL=http://localhost:8180
       - FRONTEND_URL=http://localhost:5173
@@ -34,6 +35,17 @@ services:
       - S3_SECRET_KEY=${S3_SECRET_KEY:-rustfsadmin}
       - S3_BUCKET_NAME=${S3_BUCKET_NAME:-smartcast-bucket}
       - DB_PASSWORD=${DB_PASSWORD:-smartcast_dev}
+
+  prometheus:
+    image: prom/prometheus:v3.13.5
+    profiles: [monitoring]
+    depends_on:
+      - smartcast-backend
+    ports:
+      - "127.0.0.1:9090:9090"
+    volumes:
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus_data:/prometheus
 
   smartcast-frontend:
     build:
@@ -118,3 +130,4 @@ volumes:
   keycloak_data:
   postgres_data:
   rustfs_data:
+  prometheus_data:

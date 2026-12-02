@@ -11,8 +11,14 @@
   "accessTokenLifespan": 300,
   "ssoSessionIdleTimeout": 1800,
   "ssoSessionMaxLifespan": 36000,
+  "defaultRole": { "name": "default-roles-smartcast", "composite": true },
   "roles": {
     "realm": [
+      {
+        "name": "default-roles-smartcast",
+        "composite": true,
+        "composites": { "realm": ["USER"] }
+      },
       { "name": "USER", "description": "Слушатель" },
       { "name": "AUTHOR", "description": "Автор" },
       { "name": "MODERATOR", "description": "Модератор" },
@@ -74,6 +80,14 @@
   ],
 
   "users": [
+    {
+      "username": "service-account-smartcast-admin",
+      "enabled": true,
+      "serviceAccountClientId": "smartcast-admin",
+      "clientRoles": {
+        "realm-management": ["manage-users", "view-realm"]
+      }
+    },
     {
       "username": "testuser",
       "enabled": true,
