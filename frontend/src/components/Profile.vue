@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { Client} from "@stomp/stompjs";
 import { authService } from '../composables/authService'
 import { RouterLink, useRouter, useRoute } from 'vue-router'
 import { audioService } from '../composables/audioService'
@@ -51,6 +52,8 @@ const {
 const router = useRouter()
 const route = useRoute()
 const { user } = authService()
+
+let stompClient: Client | null = null
 
 const initials = computed(() => {
   if (!user.value.username) return '?'
@@ -213,9 +216,36 @@ function handlePlayPlaylist(playlist: Playlist, startId?: number) {
   playPlaylist(ids, startId)
 }
 
+function connectMaterialSocket() {
+  const apiOrigin = import.meta.env.VITE_API_URL || window.location.origin
+  const brokerURL = `${apiOrigin.replace('http', 'ws')}/ws`
+
+  stompClient = new Client({
+    brokerURL,
+    reconnectDelay: 5000,
+    onConnect: () => {
+      stompClient?.subscribe('/user/queue/materials', (frame) => {
+        const event: { id: number; status: string } = JSON.parse(frame.body)
+
+        const target = materials.value.find((m) => m.id === event.id)
+        if (target) {
+          target.status = event.status as MaterialDetails['status']
+        }
+      })
+    },
+  })
+
+  stompClient.activate()
+}
+
 onMounted(() => {
   loadMaterials()
   loadPlaylists()
+  connectMaterialSocket()
+})
+
+onUnmounted(() => {
+  stompClient?.deactivate()
 })
 </script>
 
