@@ -152,6 +152,10 @@ public class TranscriptionResultService {
             );
         }
 
+        if (content.getStatus() == ContentStatus.PROCESSING) {
+            content.setStatus(ContentStatus.PENDING_MODERATION);
+        }
+
         job.setStatus(ProcessingJobStatus.COMPLETED);
         job.setErrorMessage(null);
 

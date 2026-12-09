@@ -23,6 +23,8 @@ services:
         condition: service_healthy
       rustfs:
         condition: service_healthy
+      kafka-topics-init:
+        condition: service_completed_successfully
     volumes:
       - ./backend:/app
       - ~/.m2:/root/.m2
@@ -40,6 +42,9 @@ services:
       - S3_ACCESS_KEY=${S3_ACCESS_KEY:-rustfsadmin}
       - S3_SECRET_KEY=${S3_SECRET_KEY:-rustfsadmin}
       - S3_BUCKET_NAME=${S3_BUCKET_NAME:-smartcast-bucket}
+      - SPRING_KAFKA_BOOTSTRAP_SERVERS=kafka:9092
+      - SPRING_KAFKA_PRODUCER_KEY_SERIALIZER=org.apache.kafka.common.serialization.StringSerializer
+      - SPRING_KAFKA_PRODUCER_VALUE_SERIALIZER=org.apache.kafka.common.serialization.StringSerializer
 
   smartcast-frontend:
     build:
@@ -114,7 +119,93 @@ services:
       start_period: 10s
     restart: unless-stopped
 
+  kafka-init:
+    image: apache/kafka:4.1.2
+    user: "0:0"
+    entrypoint: ["/bin/sh", "-c"]
+    command: ["chown 1000:1000 /data"]
+    volumes:
+      - kafka_data:/data
+    restart: "no"
+
+  kafka:
+    image: apache/kafka:4.1.2
+    container_name: smartcast-kafka
+    depends_on:
+      kafka-init:
+        condition: service_completed_successfully
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,CONTROLLER:PLAINTEXT
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_LOG_DIRS: /tmp/kraft-combined-logs
+      KAFKA_HEAP_OPTS: "-Xms256m -Xmx512m"
+    volumes:
+      - kafka_data:/tmp/kraft-combined-logs
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --list"]
+      interval: 10s
+      timeout: 10s
+      retries: 10
+      start_period: 30s
+    restart: unless-stopped
+
+  kafka-topics-init:
+    image: apache/kafka:4.1.2
+    depends_on:
+      kafka:
+        condition: service_healthy
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --create --if-not-exists --topic transcription.requests --partitions 1 --replication-factor 1
+        /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --create --if-not-exists --topic transcription.results --partitions 1 --replication-factor 1
+        echo "Transcription topics are ready"
+    restart: "no"
+
+  transcription-service:
+    build:
+      context: ./transcription-service
+    container_name: smartcast-transcription-worker
+
+    depends_on:
+      kafka-topics-init:
+        condition: service_completed_successfully
+      rustfs:
+        condition: service_healthy
+
+    command: ["python", "-u", "worker.py"]
+
+    environment:
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      KAFKA_REQUEST_TOPIC: transcription.requests
+      KAFKA_RESULT_TOPIC: transcription.results
+      KAFKA_GROUP_ID: transcription-worker
+      S3_ENDPOINT: http://rustfs:9000
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY:-rustfsadmin}
+      S3_SECRET_KEY: ${S3_SECRET_KEY:-rustfsadmin}
+      WHISPER_MODEL: small
+      WHISPER_DEVICE: cpu
+      WHISPER_COMPUTE_TYPE: int8
+
+    volumes:
+      - whisper_cache:/root/.cache/huggingface
+
+    restart: unless-stopped
+
 volumes:
   keycloak_data:
   postgres_data:
   rustfs_data:
+  kafka_data:
+  whisper_cache:
+    name: smartcast-whisper-cache
