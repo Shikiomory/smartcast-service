@@ -1,10 +1,24 @@
 <script setup lang="ts">
-import { Play, Pause, Search, LogOut, Loader2, ShieldCheck, SkipBack, SkipForward } from "@lucide/vue"
+import {
+  Play,
+  Pause,
+  Search,
+  LogOut,
+  Loader2,
+  ShieldCheck,
+  SkipBack,
+  SkipForward,
+  ChevronUp,
+  Volume2,
+  VolumeX,
+} from "@lucide/vue"
+
 import { RouterView, RouterLink } from 'vue-router'
-import { computed, onMounted } from "vue"
+import { computed, onMounted, ref } from "vue"
 import { authService } from "./composables/authService"
 import { audioService } from "./composables/audioService"
 import { playlistService } from "./composables/playlistService"
+import NowPlayingOverlay from "./components/NowPlayingOverlay.vue"
 
 import { Slider } from "@/components/ui/slider"
 import { Input } from "@/components/ui/input"
@@ -13,6 +27,7 @@ import { Button } from "@/components/ui/button"
 const { login, registration, logout, isAuthenticated, authStatus, isModerator } = authService()
 const {
   isPlaying,
+  volume,
   duration,
   currentTime,
   currentAudioId,
@@ -25,8 +40,12 @@ const {
   formatTime,
   playPauseAudio,
   seekAudio,
+  setVolume,
+  toggleMute,
 } = audioService()
 const { clearPlaylists } = playlistService()
+
+const isPlayerExpanded = ref(false)
 
 const progressValue = computed({
   get() {
@@ -39,7 +58,19 @@ const progressValue = computed({
   }
 })
 
+const volumeValue = computed({
+  get() {
+    return [Math.round(volume.value * 100)]
+  },
+  set(value: number[]) {
+    if (value && value[0] !== undefined) {
+      setVolume(value[0] / 100)
+    }
+  }
+})
+
 function handleLogout() {
+  isPlayerExpanded.value = false
   clearPlaylists()
   logout()
 }
@@ -103,9 +134,10 @@ onMounted(() => {
 
     <aside
         v-if="currentAudioId !== null"
-        class="fixed bottom-6 inset-x-4 mx-auto max-w-2xl z-50 flex items-center gap-3 sm:gap-4 px-4 sm:px-6 py-2.5 rounded-full border bg-card/90 backdrop-blur shadow-lg"
+        class="fixed bottom-6 inset-x-4 mx-auto max-w-3xl z-40 flex items-center gap-3 sm:gap-4 px-4 sm:px-6 py-2.5 rounded-full border bg-card/90 backdrop-blur shadow-lg cursor-pointer hover:border-primary/40 transition-colors"
+        @click="isPlayerExpanded = true"
     >
-      <div class="flex items-center gap-1 shrink-0">
+      <div class="flex items-center gap-1 shrink-0" @click.stop>
         <Button
             variant="ghost"
             size="icon"
@@ -138,7 +170,7 @@ onMounted(() => {
         </Button>
       </div>
 
-      <div class="flex-1 min-w-0 flex flex-col gap-1">
+      <div class="flex-1 min-w-0 flex flex-col gap-0.5">
         <div class="flex items-center justify-between text-xs gap-2">
           <span class="font-medium truncate max-w-xs sm:max-w-md text-foreground">
             {{ currentTitle || 'Аудиозапись' }}
@@ -150,14 +182,52 @@ onMounted(() => {
           </div>
         </div>
 
+        <div class="-mx-1 px-1" @click.stop @pointerdown.stop>
+          <Slider
+              v-model="progressValue"
+              :max="duration || 100"
+              :step="0.5"
+              :disabled="!duration || loading"
+              class="w-full py-2.5 -my-1.5 cursor-pointer"
+          />
+        </div>
+      </div>
+
+      <div
+          class="hidden sm:flex items-center gap-1.5 w-28 shrink-0"
+          @click.stop
+          @pointerdown.stop
+      >
+        <Button
+            variant="ghost"
+            size="icon"
+            class="size-8 rounded-full shrink-0 cursor-pointer text-muted-foreground hover:text-foreground"
+            :title="volume === 0 ? 'Включить звук' : 'Выключить звук'"
+            @click="toggleMute"
+        >
+          <VolumeX v-if="volume === 0" class="size-4" />
+          <Volume2 v-else class="size-4" />
+        </Button>
+
         <Slider
-            v-model="progressValue"
-            :max="duration || 100"
+            v-model="volumeValue"
+            :max="100"
             :step="1"
-            :disabled="!duration || loading"
-            class="flex-1 cursor-pointer"
+            class="flex-1 py-2.5 -my-1.5 cursor-pointer"
         />
       </div>
+
+      <Button
+          variant="ghost"
+          size="icon"
+          class="size-8 rounded-full shrink-0 cursor-pointer text-muted-foreground hover:text-foreground"
+          title="Открыть субтитры"
+          @click.stop="isPlayerExpanded = true"
+      >
+        <ChevronUp class="size-4" />
+      </Button>
     </aside>
+
+    <NowPlayingOverlay :open="isPlayerExpanded" @close="isPlayerExpanded = false" />
   </div>
 </template>

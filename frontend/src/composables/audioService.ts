@@ -14,6 +14,7 @@ const queue = ref<number[]>([])
 
 let sound: Howl | null = null;
 let timer: number | null = null;
+let previousVolume = 1.0;
 
 const currentIndex = computed(() => {
     if (!currentAudioId.value) return -1
@@ -30,7 +31,7 @@ const hasPrev = computed(() => {
 
 function startTimer() {
     if (!timer) {
-        timer = setInterval(getCurrentTime, 250)
+        timer = setInterval(getCurrentTime, 75)
     }
 }
 
@@ -62,7 +63,7 @@ function initAudio(url: string) {
     });
 
 }
-async function playAudio(id?: number, fromQueue = false) {
+async function playAudio(id?: number, fromQueue = false, preloaded?: MaterialDetails) {
     if (id && !fromQueue) {
         queue.value = []
     }
@@ -74,7 +75,7 @@ async function playAudio(id?: number, fromQueue = false) {
         duration.value = null
 
         try {
-            const data = await request<MaterialDetails>(`/rest-api/public/materials/${id}`)
+            const data = preloaded ?? await request<MaterialDetails>(`/rest-api/public/materials/${id}`)
 
             if (data.audioUrl) {
                 currentTitle.value = data.title
@@ -94,14 +95,15 @@ function pauseAudio() {
     sound?.pause();
 }
 
-function playPauseAudio(id?: number) {
+function playPauseAudio(id?: number, preloaded?: MaterialDetails) {
     const targetId = id || currentAudioId.value
     if (!targetId) return
 
     if (isPlaying.value && currentAudioId.value === targetId) {
         pauseAudio();
     } else {
-        void playAudio(targetId, !id)
+        const keepQueue = !id && !preloaded
+        void playAudio(targetId, keepQueue, preloaded)
     }
 }
 
@@ -136,8 +138,21 @@ function seekAudio(value: number) {
 }
 
 function setVolume(value: number) {
-    volume.value = Math.max(0, Math.min(1, value))
-    sound?.volume(volume.value)
+    const clamped = Math.max(0, Math.min(1, value))
+    volume.value = clamped
+    if (clamped > 0) {
+        previousVolume = clamped
+    }
+    sound?.volume(clamped)
+}
+
+function toggleMute() {
+    if (volume.value > 0) {
+        previousVolume = volume.value
+        setVolume(0)
+    } else {
+        setVolume(previousVolume || 0.5)
+    }
 }
 
 function formatTime(value: number | null) {
@@ -170,6 +185,7 @@ export function audioService() {
         pauseAudio,
         seekAudio,
         setVolume,
+        toggleMute,
         formatTime,
     }
 }
