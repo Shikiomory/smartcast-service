@@ -1,17 +1,20 @@
 package com.sbertech.app.controller;
 
 import com.sbertech.core.RoleEnum;
+import com.sbertech.core.dto.AdminUserDto;
+import com.sbertech.core.dto.ContentStatisticsDto;
 import com.sbertech.core.dto.TagDto;
 import com.sbertech.core.dto.UserDto;
 import com.sbertech.app.service.TagService;
 import com.sbertech.app.service.UserService;
 import lombok.AllArgsConstructor;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
-import java.util.Set;
 
 @RestController
 @RequestMapping("rest-api/admin")
@@ -20,20 +23,29 @@ public class AdminController {
     private TagService tagService;
     private UserService userService;
 
-    //получение пользователей (возможно стоит объединить в один эндпоинт)
+    @GetMapping("/users")
+    public List<AdminUserDto> getUsers(@RequestParam(required = false) String search,
+                                       @RequestParam(defaultValue = "0") int offset,
+                                       @RequestParam(defaultValue = "20") int limit) {
+        return userService.getUsers(search, offset, limit);
+    }
+
     @GetMapping("/clients")
-    public ResponseEntity<List<UserDto>> getClients() {
-        return ResponseEntity.ok(userService.getUsersByRoles(Set.of(RoleEnum.USER)));
+    public List<AdminUserDto> getClients(@RequestParam(defaultValue = "0") int offset,
+                                         @RequestParam(defaultValue = "20") int limit) {
+        return userService.getUsersByRole(RoleEnum.USER, offset, limit);
     }
 
     @GetMapping("/moderators")
-    public ResponseEntity<List<UserDto>> getModerators() {
-        return ResponseEntity.ok(userService.getUsersByRoles(Set.of(RoleEnum.MODERATOR)));
+    public List<AdminUserDto> getModerators(@RequestParam(defaultValue = "0") int offset,
+                                            @RequestParam(defaultValue = "20") int limit) {
+        return userService.getUsersByRole(RoleEnum.MODERATOR, offset, limit);
     }
 
     @GetMapping("/authors")
-    public ResponseEntity<List<UserDto>> getAuthors() {
-        return ResponseEntity.ok(userService.getUsersByRoles(Set.of(RoleEnum.AUTHOR)));
+    public List<AdminUserDto> getAuthors(@RequestParam(defaultValue = "0") int offset,
+                                         @RequestParam(defaultValue = "20") int limit) {
+        return userService.getUsersByRole(RoleEnum.AUTHOR, offset, limit);
     }
 
 
@@ -51,16 +63,39 @@ public class AdminController {
     }
 
 
+    @GetMapping("/stats")
+    public ContentStatisticsDto getContentStatistics() {
+        return userService.getContentStatistics();
+    }
+
+    @GetMapping("/users/{id}/stats")
+    public ContentStatisticsDto getUserStatistics(@PathVariable String id) {
+        return userService.getUserStatistics(id);
+    }
+
+    @PutMapping(path = "/users/{id}/password", consumes = MediaType.APPLICATION_JSON_VALUE)
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void resetPassword(@PathVariable String id, @RequestBody ResetPasswordRequest request) {
+        userService.resetPassword(id, request.password());
+    }
+
+    public record ResetPasswordRequest(String password) {
+        @Override
+        public String toString() {
+            return "ResetPasswordRequest";
+        }
+    }
+
     //блокировка пользователя
     @PostMapping("/block/{id}")
-    public ResponseEntity<Void> blockUser(@PathVariable Long id) {
-        userService.blockUser(id);
+    public ResponseEntity<Void> blockUser(@PathVariable String id, Authentication authentication) {
+        userService.blockUser(id, authentication);
         return ResponseEntity.noContent().build();
     }
 
     //разблокировка пользователя
     @PostMapping("/unblock/{id}")
-    public ResponseEntity<Void> unblockUser(@PathVariable Long id) {
+    public ResponseEntity<Void> unblockUser(@PathVariable String id) {
         userService.unblockUser(id);
         return ResponseEntity.noContent().build();
     }
