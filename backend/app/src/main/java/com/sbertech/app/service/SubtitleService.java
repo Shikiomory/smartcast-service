@@ -64,8 +64,9 @@ public class SubtitleService {
                     .equals(subject);
 
             boolean isAdmin = currentUserService.isAdmin(authentication);
+            boolean isModerator = currentUserService.isModerator(authentication);
 
-            if (!isOwner && !isAdmin) {
+            if (!isOwner && !isAdmin && !isModerator) {
                 throw new ResponseStatusException(
                         HttpStatus.FORBIDDEN,
                         "Нет доступа к субтитрам материала"
