@@ -10,11 +10,15 @@ import com.sbertech.app.entity.ProcessingJobType;
 import com.sbertech.app.entity.Transcript;
 import com.sbertech.app.repository.ProcessingJobRepository;
 import com.sbertech.app.repository.TranscriptRepository;
+import com.sbertech.core.dto.StatusDto;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.kafka.annotation.KafkaListener;
+import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import tools.jackson.databind.json.JsonMapper;
 
 import java.util.List;
@@ -28,6 +32,7 @@ public class TranscriptionResultService {
     private final ProcessingJobRepository jobRepository;
     private final TranscriptRepository transcriptRepository;
     private final JsonMapper jsonMapper;
+    private final SimpMessagingTemplate messagingTemplate;
 
     @KafkaListener(
             topics = "transcription.results",
@@ -105,6 +110,7 @@ public class TranscriptionResultService {
             }
 
             jobRepository.save(job);
+            notifyAuthor(content);
 
             log.error("Transcription job {} failed: {}",
                     job.getId(), result.error());
@@ -160,12 +166,34 @@ public class TranscriptionResultService {
         job.setErrorMessage(null);
 
         jobRepository.save(job);
+        notifyAuthor(content);
 
         log.info(
                 "Transcription saved: job={}, material={}, words={}",
                 job.getId(),
                 content.getId(),
                 data.words().size()
+        );
+    }
+
+    private void notifyAuthor(AudioContent content) {
+        String authorKeycloakId = content.getAuthor().getKeycloakId();
+        StatusDto event = new StatusDto(
+                content.getId(),
+                content.getStatus().name()
+        );
+
+        TransactionSynchronizationManager.registerSynchronization(
+                new TransactionSynchronization() {
+                    @Override
+                    public void afterCommit() {
+                        messagingTemplate.convertAndSendToUser(
+                                authorKeycloakId,
+                                "/queue/materials",
+                                event
+                        );
+                    }
+                }
         );
     }
 
