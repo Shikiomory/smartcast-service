@@ -10,6 +10,7 @@
   },
   "dependencies": {
     "@lucide/vue": "^1.86.0",
+    "@stomp/stompjs": "^7.5.0",
     "@tailwindcss/vite": "^4.3.3",
     "@vueuse/core": "^15.1.0",
     "axios": "^1.20.0",

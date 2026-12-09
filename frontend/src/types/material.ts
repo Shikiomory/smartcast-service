@@ -1,5 +1,7 @@
 export type MaterialStatus =
     | 'DRAFT'
+    | 'PROCESSING'
+    | 'PROCESSING_ERROR'
     | 'PENDING_MODERATION'
     | 'PUBLISHED'
     | 'REJECTED'
@@ -50,6 +52,8 @@ export interface MaterialDetails extends Material {
 
 export const STATUS_CONFIG: Record<MaterialStatus, StatusConfig> = {
     PUBLISHED: { label: 'Опубликовано', variant: 'default' },
+    PROCESSING: { label: 'Обработка', variant: 'secondary' },
+    PROCESSING_ERROR: { label: 'Ошибка обработки', variant: 'destructive' },
     PENDING_MODERATION: { label: 'На модерации', variant: 'secondary' },
     REJECTED: { label: 'Отклонено', variant: 'destructive' },
     DRAFT: { label: 'Черновик', variant: 'outline' },
@@ -57,4 +61,19 @@ export const STATUS_CONFIG: Record<MaterialStatus, StatusConfig> = {
 
 export function formatStatus(status: string): StatusConfig {
     return STATUS_CONFIG[status as MaterialStatus] ?? { label: status, variant: 'outline' }
+}
+
+export interface SubtitleWord {
+    word: string
+    start: number
+    end: number
+    probability: number
+}
+
+export interface SubtitleDto {
+    materialId: number
+    sourceVersion: number
+    language: string
+    fullText: string
+    words: SubtitleWord[]
 }

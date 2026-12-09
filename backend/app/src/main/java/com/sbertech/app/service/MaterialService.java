@@ -32,6 +32,7 @@ public class MaterialService {
     private final CurrentUserService currentUserService;
     private final MediaFileService mediaFileService;
     private final MaterialMapper mapper;
+    private final TranscriptionJobService transcriptionJobService;
 
     @Transactional
     public MaterialDetailsDto addMaterial(MultipartFile file, MultipartFile cover, String title,
@@ -61,8 +62,9 @@ public class MaterialService {
         if (cover != null) {
             content.setCover(mediaFileService.upload(cover, MediaAssetType.COVER, "covers"));
         }
-        content.setStatus(ContentStatus.PENDING_MODERATION);
+        content.setStatus(ContentStatus.PROCESSING);
         contentRepository.saveAndFlush(content);
+        transcriptionJobService.createJob(content);
         return mapper.toDetails(content);
     }
 

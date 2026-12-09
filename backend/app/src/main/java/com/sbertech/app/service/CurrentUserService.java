@@ -50,7 +50,15 @@ public class CurrentUserService {
     }
 
     public boolean isAdmin(Authentication authentication) {
+        return hasRole(authentication, "ROLE_ADMIN");
+    }
+
+    public boolean isModerator(Authentication authentication) {
+        return hasRole(authentication, "ROLE_MODERATOR");
+    }
+
+    private boolean hasRole(Authentication authentication, String role) {
         return authentication != null && authentication.getAuthorities().stream()
-                .anyMatch(authority -> authority.getAuthority().equals("ROLE_ADMIN"));
+                .anyMatch(authority -> authority.getAuthority().equals(role));
     }
 }

@@ -1,3 +1,4 @@
+
 package com.sbertech.app.entity;
 
 import jakarta.persistence.*;
@@ -14,11 +15,11 @@ public class Transcript {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @OneToOne(fetch = FetchType.LAZY, optional = false)
+    @OneToOne
     @JoinColumn(name = "material_id", nullable = false, unique = true)
     private AudioContent content;
 
-    // Версия аудио, для которой создана расшифровка.
+    // Версия аудио, для которой создана расшифровка
     @Column(name = "source_version", nullable = false)
     private Integer sourceVersion;
 
