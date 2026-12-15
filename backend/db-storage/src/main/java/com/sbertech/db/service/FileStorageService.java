@@ -36,6 +36,19 @@ public class FileStorageService {
         return bucketName;
     }
 
+    // Метод для загрузки файла в персональное пространство
+    public String uploadUserFile(MultipartFile file, String userId, String subFolder) throws IOException {
+        if (userId == null || userId.isBlank()) {
+            throw new IllegalArgumentException("User ID must not be blank");
+        }
+
+        // Формируем безопасный путь: users/{userId}/{subFolder}
+        String folderPath = "users/" + userId + (subFolder != null && !subFolder.isBlank() ? "/" + subFolder : "");
+
+        // Вызываем стандартный метод uploadFile
+        return uploadFile(file, folderPath);
+    }
+
     // Сохранение файла в S3 и генерация ключа
     public String uploadFile(MultipartFile file, String folder) throws IOException {
         if (file == null || file.isEmpty()) {

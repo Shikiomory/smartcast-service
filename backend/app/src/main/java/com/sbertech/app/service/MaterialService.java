@@ -57,9 +57,15 @@ public class MaterialService {
         content.setDescription(description);
         content.setType(type);
         content.setCategory(category);
-        content.setSourceAudio(mediaFileService.upload(file, MediaAssetType.ORIGINAL_AUDIO, "audio"));
-        if (cover != null) {
-            content.setCover(mediaFileService.upload(cover, MediaAssetType.COVER, "covers"));
+
+        String userId = currentUserService.getSubject(authentication);
+
+        if (cover != null && !cover.isEmpty()) {
+            content.setCover(mediaFileService.upload(cover, MediaAssetType.COVER, "covers", userId));
+        }
+        if (file != null && !file.isEmpty()) {
+            MediaAsset sourceAudio = mediaFileService.upload(file, MediaAssetType.ORIGINAL_AUDIO, "audio", userId);
+            content.setSourceAudio(sourceAudio);
         }
         content.setStatus(ContentStatus.PENDING_MODERATION);
         contentRepository.saveAndFlush(content);
@@ -85,8 +91,12 @@ public class MaterialService {
     public MaterialDetailsDto replaceCover(Long id, MultipartFile file, Authentication authentication) {
         AudioContent content = requireOwned(id, authentication);
         mediaFileService.validateImage(file);
+        String userId = null;
+        if (authentication != null && authentication.getPrincipal() instanceof org.springframework.security.oauth2.jwt.Jwt jwt) {
+            userId = jwt.getSubject();
+        }
         MediaAsset oldCover = content.getCover();
-        content.setCover(mediaFileService.upload(file, MediaAssetType.COVER, "covers"));
+        content.setCover(mediaFileService.upload(file, MediaAssetType.COVER, userId, "covers"));
         content.setStatus(ContentStatus.PENDING_MODERATION);
         contentRepository.saveAndFlush(content);
         if (oldCover != null) {
