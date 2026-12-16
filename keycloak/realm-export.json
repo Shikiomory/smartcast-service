@@ -106,7 +106,23 @@
           "temporary": false
         }
       ],
-      "realmRoles": ["USER", "AUTHOR", "MODERATOR"]
+      "realmRoles": ["USER", "AUTHOR", "MODERATOR", "ADMIN"]
+    },
+    {
+      "username": "user1",
+      "enabled": true,
+      "email": "user@example.com",
+      "firstName": "user",
+      "lastName": "1",
+      "emailVerified": true,
+      "credentials": [
+        {
+          "type": "password",
+          "value": "12345",
+          "temporary": false
+        }
+      ],
+      "realmRoles": ["USER", "AUTHOR"]
     }
   ]
 }

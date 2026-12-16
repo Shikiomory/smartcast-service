@@ -65,6 +65,10 @@ function isModerator(): boolean {
     return hasRole("MODERATOR");
 }
 
+function isAdmin(): boolean {
+    return hasRole("ADMIN");
+}
+
 async function registration() {
     window.location.href = backendUrl + "/rest-api/auth/login";
 }
@@ -95,6 +99,7 @@ export function authService() {
         user,
         isAuthenticated,
         isModerator,
+        isAdmin,
         authStatus,
         login,
         registration,

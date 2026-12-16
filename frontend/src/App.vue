@@ -6,6 +6,7 @@ import {
   LogOut,
   Loader2,
   ShieldCheck,
+  LayoutDashboard,
   SkipBack,
   SkipForward,
   ChevronUp,
@@ -24,7 +25,7 @@ import { Slider } from "@/components/ui/slider"
 import { Input } from "@/components/ui/input"
 import { Button } from "@/components/ui/button"
 
-const { login, registration, logout, isAuthenticated, authStatus, isModerator } = authService()
+const { login, registration, logout, isAuthenticated, authStatus, isModerator, isAdmin } = authService()
 const {
   isPlaying,
   volume,
@@ -103,6 +104,11 @@ onMounted(() => {
           <RouterLink v-if="isModerator()" to="/moderation" class="text-muted-foreground transition-colors hover:text-foreground flex items-center gap-1.5" active-class="!text-foreground font-semibold">
             <ShieldCheck class="size-4 text-primary" />
             <span>Модерация</span>
+          </RouterLink>
+
+          <RouterLink v-if="isAdmin()" to="/admin" class="text-muted-foreground transition-colors hover:text-foreground flex items-center gap-1.5" active-class="!text-foreground font-semibold">
+            <LayoutDashboard class="size-4 text-primary" />
+            <span>Админка</span>
           </RouterLink>
 
           <RouterLink v-if="isAuthenticated()" to="/profile" class="text-muted-foreground transition-colors hover:text-foreground" active-class="!text-foreground font-semibold">
