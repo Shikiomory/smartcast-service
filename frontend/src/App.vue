@@ -18,6 +18,7 @@ import { computed, onMounted, ref } from "vue"
 import { authService } from "./composables/authService"
 import { audioService } from "./composables/audioService"
 import { playlistService } from "./composables/playlistService"
+import { historyService } from "./composables/historyService"
 import NowPlayingOverlay from "./components/NowPlayingOverlay.vue"
 import SearchDropdown from "./components/SearchDropDown.vue"
 
@@ -39,13 +40,13 @@ const {
   playPrev,
   formatTime,
   playPauseAudio,
+  pauseAudio,
   seekAudio,
   setVolume,
   toggleMute,
-  pauseAudio,
-  flushProgress,
 } = audioService()
 const { clearPlaylists } = playlistService()
+const { flushProgress, clearHistory } = historyService()
 
 const isPlayerExpanded = ref(false)
 
@@ -76,6 +77,7 @@ async function handleLogout() {
   pauseAudio()
   await flushProgress()
   clearPlaylists()
+  clearHistory()
   logout()
 }
 

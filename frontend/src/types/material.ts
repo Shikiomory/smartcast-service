@@ -77,6 +77,7 @@ export interface SubtitleDto {
     fullText: string
     words: SubtitleWord[]
 }
+
 export interface ListeningProgress {
     materialId: number
     positionMs: number
