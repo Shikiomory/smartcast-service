@@ -1,6 +1,21 @@
 server:
   port: 8080
   forward-headers-strategy: native
+
+management:
+  server:
+    port: 8081
+    address: ${MANAGEMENT_ADDRESS:127.0.0.1}
+  endpoints:
+    web:
+      exposure:
+        include: prometheus
+      discovery:
+        enabled: false
+
+monitoring:
+  prometheus-url: ${PROMETHEUS_URL:http://localhost:9090}
+
 frontend:
   url: ${FRONTEND_URL:http://localhost:5173}
 
@@ -52,4 +67,6 @@ spring:
   sql:
     init:
       mode: always
-      schema-locations: classpath:db/changelog/changes/002-create-playlists.sql
+      schema-locations:
+        - classpath:db/changelog/changes/002-create-playlists.sql
+        - classpath:db/changelog/changes/003-create-account-access.sql

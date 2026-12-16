@@ -31,6 +31,8 @@ services:
     command: sh -c "./mvnw install -DskipTests && ./mvnw spring-boot:run -pl app"
     environment:
       - SPRING_PROFILES_ACTIVE=dev
+      - MANAGEMENT_ADDRESS=0.0.0.0
+      - PROMETHEUS_URL=http://prometheus:9090
       - KEYCLOAK_INTERNAL_URL=http://keycloak:8080/auth
       - KEYCLOAK_EXTERNAL_URL=http://localhost/auth
       - FRONTEND_URL=http://localhost
@@ -45,6 +47,11 @@ services:
       - SPRING_KAFKA_BOOTSTRAP_SERVERS=kafka:9092
       - SPRING_KAFKA_PRODUCER_KEY_SERIALIZER=org.apache.kafka.common.serialization.StringSerializer
       - SPRING_KAFKA_PRODUCER_VALUE_SERIALIZER=org.apache.kafka.common.serialization.StringSerializer
+
+  prometheus:
+    extends:
+      file: docker-compose.dev.yml
+      service: prometheus
 
   smartcast-frontend:
     build:
@@ -206,6 +213,8 @@ volumes:
   keycloak_data:
   postgres_data:
   rustfs_data:
+  prometheus_data:
+
   kafka_data:
   whisper_cache:
     name: smartcast-whisper-cache

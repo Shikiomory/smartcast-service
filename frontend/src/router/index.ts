@@ -1,11 +1,12 @@
 import {createRouter, createWebHistory, type RouteRecordRaw} from "vue-router"
 import {authService} from "../composables/authService";
-const {authStatus, isAuthenticated, isModerator} = authService()
+const {authStatus, isAuthenticated, isModerator, isAdmin} = authService()
 
 import HomeView from "../components/HomeView.vue";
 import Profile from "../components/Profile.vue";
 import Upload from "../components/Upload.vue";
 import Moderation from "../components/Moderation.vue";
+import AdminView from "../components/AdminView.vue"
 
 const routes: RouteRecordRaw[] = [
     {
@@ -37,6 +38,15 @@ const routes: RouteRecordRaw[] = [
             requiresAuth: true,
             isModerator: true,
         }
+    },
+    {
+        path: '/admin',
+        name: 'admin',
+        component: AdminView,
+        meta: {
+            requiresAuth: true,
+            isAdmin: true,
+        }
     }
 ]
 
@@ -58,6 +68,11 @@ router.beforeEach(async (to) => {
         if (to.meta.isModerator && !isModerator()) {
             return {name: 'home'}
         }
+
+        if (to.meta.isAdmin && !isAdmin()) {
+            return { name: 'home' }
+        }
     }
 })
+
 export default router
