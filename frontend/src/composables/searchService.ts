@@ -1,20 +1,18 @@
 import { computed, ref, watch } from 'vue'
 import { request, ApiError } from './api'
 import { runMockSearch } from '../mocks/searchMocks'
-import type { Material } from '../types/material'
-import type { SearchPageResponse, SearchScope, SearchSort } from '../types/search'
+import type { SearchItem, SearchItemType, SearchPageResponse, SearchScope } from '../types/search'
 
-export type { SearchPageResponse, SearchScope, SearchSort }
+export type { SearchItem, SearchItemType, SearchPageResponse, SearchScope }
 
-const USE_MOCK = true
-const PAGE_SIZE = 8
+const USE_MOCK = false
+const PAGE_SIZE = 10
 
 const query = ref('')
 const scope = ref<SearchScope>('ALL')
-const sort = ref<SearchSort>('RELEVANCE')
 const page = ref(0)
 
-const results = ref<Material[]>([])
+const results = ref<SearchItem[]>([])
 const totalElements = ref(0)
 const totalPages = ref(0)
 const loading = ref(false)
@@ -28,7 +26,7 @@ let debounceTimer: ReturnType<typeof setTimeout> | null = null
 let latestRequestId = 0
 
 async function executeSearch(append = false) {
-    const trimmed = query.value.trim()
+    const trimmed = query.value.trim().slice(0, 200)
     const requestId = ++latestRequestId
 
     if (!trimmed) {
@@ -53,13 +51,12 @@ async function executeSearch(append = false) {
 
         if (USE_MOCK) {
             await new Promise((resolve) => setTimeout(resolve, 200))
-            data = runMockSearch(trimmed, scope.value, sort.value, page.value, PAGE_SIZE)
+            data = runMockSearch(trimmed, scope.value, page.value, PAGE_SIZE)
         } else {
             data = await request<SearchPageResponse>('/rest-api/public/search', {
                 params: {
                     q: trimmed,
-                    scope: scope.value,
-                    sort: sort.value,
+                    type: scope.value === 'ALL' ? undefined : scope.value,
                     page: page.value,
                     size: PAGE_SIZE,
                 },
@@ -68,7 +65,7 @@ async function executeSearch(append = false) {
 
         if (requestId !== latestRequestId) return
 
-        results.value = append ? [...results.value, ...data.content] : data.content
+        results.value = append ? [...results.value, ...data.items] : data.items
         totalElements.value = data.totalElements
         totalPages.value = data.totalPages
     } catch (err) {
@@ -101,7 +98,7 @@ watch(query, () => {
     debounceTimer = setTimeout(() => executeSearch(false), 350)
 })
 
-watch([scope, sort], () => {
+watch(scope, () => {
     page.value = 0
     loadingMore.value = false
     if (debounceTimer) clearTimeout(debounceTimer)
@@ -126,14 +123,12 @@ function clearSearch() {
     loadingMore.value = false
     query.value = ''
     scope.value = 'ALL'
-    sort.value = 'RELEVANCE'
 }
 
 export function searchService() {
     return {
         query,
         scope,
-        sort,
         page,
         results,
         totalElements,

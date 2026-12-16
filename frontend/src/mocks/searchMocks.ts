@@ -1,68 +1,71 @@
-import type { Material } from '../types/material'
-import type { SearchPageResponse, SearchScope, SearchSort } from '../types/search'
+// import type { Material } from '../types/material'
+import type { SearchItem, SearchPageResponse, SearchScope } from '../types/search'
 
-function createMockMaterial(id: number, title: string, authorName: string, categoryName: string, durationMs: number,
-                            description: string | null = null, type: Material['type'] = 'PODCAST'): Material {
-    return {
-        id, title, description, type, status: 'PUBLISHED', authorId: id, authorName,
-        categoryId: 1, categoryName, coverUrl: null, durationMs, linksExpireAt: null,
-    }
-}
+// function createMockMaterial(id: number, title: string, authorName: string, categoryName: string, durationMs: number,
+//                             description: string | null = null, type: Material['type'] = 'PODCAST'): Material {
+//     return {
+//         id, title, description, type, status: 'PUBLISHED', authorId: id, authorName,
+//         categoryId: 1, categoryName, coverUrl: null, durationMs, linksExpireAt: null,
+//     }
+// }
 
-const MOCK_MATERIALS: Material[] = [
-    createMockMaterial(101, 'Всё о Java: экосистема, Spring Boot и JVM', 'Люди и код', 'Технологии', 4414000, 'Разбор устройства JVM и современной разработки на Spring Boot.'),
-    createMockMaterial(102, 'Как устроен Elasticsearch под капотом', 'Алексей Смирнов', 'Технологии', 2850000, 'Инвертированные индексы, шарды и полнотекстовый поиск.'),
-    createMockMaterial(103, 'Инквизитор Эйзенхорн: обзор цикла Warhammer 40k', 'Практическая светлая магия', 'Книги', 695000, 'Разбор трилогии Дэна Абнетта.', 'AUDIOBOOK'),
-    createMockMaterial(104, 'Квантовая физика простыми словами', 'Мария Иванова', 'Наука', 3120000),
-    createMockMaterial(105, 'История Древнего Рима: от республики к империи', 'Дмитрий Волков', 'История', 3900000, null, 'AUDIOBOOK'),
-    createMockMaterial(106, 'Vue 3 и TypeScript: архитектура больших приложений', 'Алексей Смирнов', 'Технологии', 2410000),
-    createMockMaterial(107, 'Нейробиология сна и памяти', 'Мария Иванова', 'Наука', 1980000),
-    createMockMaterial(108, 'Зачем пивовару нюхать скунса?', 'Два пива, пжлст!', 'Научпоп', 4180000),
-    createMockMaterial(109, 'Kafka и микросервисы без боли', 'Люди и код', 'Технологии', 3340000),
-    createMockMaterial(110, 'Тайны космических телескопов: от Хаббла до Уэбба', 'Мария Иванова', 'Наука', 2760000),
-    createMockMaterial(111, 'Как запустить свой первый IT-стартап', 'Елена Соколова', 'Бизнес', 2290000),
-    createMockMaterial(112, 'Разбор саундтреков Ханса Циммера', 'Кино и звук', 'Кино', 1840000),
-    createMockMaterial(113, 'Docker и Kubernetes для разработчика', 'Алексей Смирнов', 'Технологии', 3600000),
-    createMockMaterial(114, 'Эпоха Великих географических открытий', 'Дмитрий Волков', 'История', 3150000, null, 'AUDIOBOOK'),
-    createMockMaterial(115, 'Продуктовый дизайн и UX-исследования', 'Елена Соколова', 'Бизнес', 2050000),
-    createMockMaterial(116, 'Как снимали «Дюну» Дени Вильнёва', 'Кино и звук', 'Кино', 2940000),
-    createMockMaterial(117, 'Алгоритмы и структуры данных на собеседованиях', 'Люди и код', 'Технологии', 3720000),
-    createMockMaterial(118, 'Генетика и редактирование генома CRISPR', 'Мария Иванова', 'Наука', 2580000),
+const MOCK_ITEMS: SearchItem[] = [
+    { type: 'TITLE', id: 101, name: 'Всё о Java: экосистема, Spring Boot и JVM' },
+    { type: 'TITLE', id: 102, name: 'Как устроен Elasticsearch под капотом' },
+    { type: 'TITLE', id: 103, name: 'Инквизитор Эйзенхорн: обзор цикла Warhammer 40k' },
+    { type: 'TITLE', id: 104, name: 'Квантовая физика простыми словами' },
+    { type: 'TITLE', id: 105, name: 'История Древнего Рима: от республики к империи' },
+    { type: 'TITLE', id: 106, name: 'Vue 3 и TypeScript: архитектура больших приложений' },
+    { type: 'TITLE', id: 107, name: 'Нейробиология сна и памяти' },
+    { type: 'TITLE', id: 108, name: 'Зачем пивовару нюхать скунса?' },
+    { type: 'TITLE', id: 109, name: 'Kafka и микросервисы без боли' },
+    { type: 'TITLE', id: 110, name: 'Тайны космических телескопов: от Хаббла до Уэбба' },
+    { type: 'TITLE', id: 111, name: 'Как запустить свой первый IT-стартап' },
+    { type: 'TITLE', id: 112, name: 'Разбор саундтреков Ханса Циммера' },
+    { type: 'TITLE', id: 113, name: 'Docker и Kubernetes для разработчика' },
+    { type: 'TITLE', id: 114, name: 'Эпоха Великих географических открытий' },
+    { type: 'TITLE', id: 115, name: 'Продуктовый дизайн и UX-исследования' },
+    { type: 'TITLE', id: 116, name: 'Как снимали «Дюну» Дени Вильнёва' },
+    { type: 'TITLE', id: 117, name: 'Алгоритмы и структуры данных на собеседованиях' },
+    { type: 'TITLE', id: 118, name: 'Генетика и редактирование генома CRISPR' },
+
+    { type: 'AUTHOR', id: 1, name: 'Люди и код' },
+    { type: 'AUTHOR', id: 2, name: 'Алексей Смирнов' },
+    { type: 'AUTHOR', id: 3, name: 'Практическая светлая магия' },
+    { type: 'AUTHOR', id: 4, name: 'Мария Иванова' },
+    { type: 'AUTHOR', id: 5, name: 'Дмитрий Волков' },
+    { type: 'AUTHOR', id: 6, name: 'Два пива, пжлст!' },
+    { type: 'AUTHOR', id: 7, name: 'Елена Соколова' },
+    { type: 'AUTHOR', id: 8, name: 'Кино и звук' },
+
+    { type: 'GENRE', id: 1, name: 'Технологии' },
+    { type: 'GENRE', id: 2, name: 'Книги' },
+    { type: 'GENRE', id: 3, name: 'Наука' },
+    { type: 'GENRE', id: 4, name: 'История' },
+    { type: 'GENRE', id: 5, name: 'Научпоп' },
+    { type: 'GENRE', id: 6, name: 'Бизнес' },
+    { type: 'GENRE', id: 7, name: 'Кино' },
 ]
 
-export function runMockSearch(q: string, currentScope: SearchScope, currentSort: SearchSort, currentPage: number, size: number): SearchPageResponse {
+export function runMockSearch(
+    q: string,
+    currentScope: SearchScope,
+    currentPage: number,
+    size: number,
+): SearchPageResponse {
     const lower = q.toLowerCase()
 
-    const filtered = MOCK_MATERIALS.filter((item) => {
-        const title = item.title.toLowerCase()
-        const author = item.authorName.toLowerCase()
-        const genre = item.categoryName.toLowerCase()
-        const description = item.description?.toLowerCase() ?? ''
-
-        if (currentScope === 'TITLE') return title.includes(lower)
-        if (currentScope === 'AUTHOR') return author.includes(lower)
-        if (currentScope === 'GENRE') return genre.includes(lower)
-        return (
-            title.includes(lower) ||
-            author.includes(lower) ||
-            genre.includes(lower) ||
-            description.includes(lower)
-        )
+    const filtered = MOCK_ITEMS.filter((item) => {
+        const matchesScope = currentScope === 'ALL' || item.type === currentScope
+        return matchesScope && item.name.toLowerCase().includes(lower)
     })
-
-    const sorted = [...filtered]
-    if (currentSort === 'NEWEST') {
-        sorted.sort((a, b) => b.id - a.id)
-    } else if (currentSort === 'POPULAR') {
-        sorted.sort((a, b) => (b.durationMs ?? 0) - (a.durationMs ?? 0))
-    }
 
     const start = currentPage * size
     return {
-        content: sorted.slice(start, start + size),
-        totalElements: sorted.length,
-        totalPages: Math.ceil(sorted.length / size),
-        number: currentPage,
+        items: filtered.slice(start, start + size),
+        page: currentPage,
         size,
+        totalElements: filtered.length,
+        totalPages: Math.ceil(filtered.length / size),
     }
 }

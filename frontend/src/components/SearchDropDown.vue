@@ -4,15 +4,20 @@ import {
   Search,
   X,
   FileAudio,
+  User,
+  Tag,
   Play,
   Pause,
   Loader2,
-  ChevronLeft,
-  ChevronRight,
   AlertCircle,
 } from '@lucide/vue'
 
-import { searchService, type SearchScope, type SearchSort } from '../composables/searchService'
+import {
+  searchService,
+  type SearchItem,
+  type SearchItemType,
+  type SearchScope,
+} from '../composables/searchService'
 import { audioService } from '../composables/audioService'
 
 import {
@@ -28,13 +33,6 @@ import {
   InputGroupInput,
 } from '@/components/ui/input-group'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select'
 
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -43,7 +41,6 @@ import { ScrollArea } from '@/components/ui/scroll-area'
 const {
   query,
   scope,
-  sort,
   results,
   totalElements,
   loading,
@@ -56,7 +53,7 @@ const {
   clearSearch,
 } = searchService()
 
-const { playPauseAudio, formatTime, currentAudioId, isPlaying, loading: audioLoading } = audioService()
+const { playPauseAudio, currentAudioId, isPlaying, loading: audioLoading } = audioService()
 
 const scopeOptions: { value: SearchScope; label: string }[] = [
   { value: 'ALL', label: 'Все' },
@@ -65,11 +62,11 @@ const scopeOptions: { value: SearchScope; label: string }[] = [
   { value: 'GENRE', label: 'Жанры' },
 ]
 
-const sortOptions: { value: SearchSort; label: string }[] = [
-  { value: 'RELEVANCE', label: 'По релевантности' },
-  { value: 'NEWEST', label: 'Сначала новые' },
-  { value: 'POPULAR', label: 'Популярные' },
-]
+const typeLabels: Record<SearchItemType, string> = {
+  TITLE: 'Материал',
+  AUTHOR: 'Автор',
+  GENRE: 'Жанр',
+}
 
 const isFocused = ref(false)
 const popoverOpen = computed({
@@ -86,18 +83,24 @@ function handleClear() {
 
 function handleInteractOutside(event: Event) {
   const target = event.target as HTMLElement | null
-  if (
-      target?.closest('[data-search-anchor]') ||
-      target?.closest('[data-reka-popper-content-wrapper], [role="listbox"]')
-  ) {
+  if (target?.closest('[data-search-anchor]')) {
     event.preventDefault()
   }
+}
+
+function handleSelectItem(item: SearchItem) {
+  if (item.type === 'TITLE') {
+    playPauseAudio(item.id)
+    return
+  }
+
+  isFocused.value = false
 }
 
 const scrollAreaRef = ref<{ $el: HTMLElement } | null>(null)
 const sentinelRef = ref<HTMLElement | null>(null)
 
-watch([query, scope, sort], () => {
+watch([query, scope], () => {
   scrollAreaRef.value?.$el
       ?.querySelector('[data-slot="scroll-area-viewport"]')
       ?.scrollTo({ top: 0 })
@@ -128,6 +131,7 @@ watch(sentinelRef, (el, _, onCleanup) => {
           <InputGroupInput
               v-model="query"
               type="text"
+              maxlength="200"
               placeholder="Поиск..."
               @focus="isFocused = true"
               @click="isFocused = true"
@@ -156,125 +160,93 @@ watch(sentinelRef, (el, _, onCleanup) => {
     <PopoverContent
         align="center"
         :side-offset="8"
-        class="w-[calc(100vw-2rem)] sm:w-[540px] p-0 overflow-hidden"
+        class="w-[calc(100vw-2rem)] sm:w-135 p-0 overflow-hidden"
         @open-auto-focus.prevent
         @interact-outside="handleInteractOutside"
     >
-      <div class="p-3 border-b bg-muted/30 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-        <Tabs v-model="scope" class="w-full sm:w-auto">
-          <TabsList class="h-8 w-full sm:w-auto">
+      <div class="p-2.5 border-b bg-muted/30">
+        <Tabs v-model="scope" class="w-full">
+          <TabsList class="h-8 w-full grid grid-cols-4">
             <TabsTrigger
                 v-for="item in scopeOptions"
                 :key="item.value"
                 :value="item.value"
-                class="text-xs px-2.5 h-6 cursor-pointer"
+                class="text-xs h-6 cursor-pointer"
             >
               {{ item.label }}
             </TabsTrigger>
           </TabsList>
         </Tabs>
-
-        <Select v-model="sort">
-          <SelectTrigger class="w-full sm:w-[180px] h-8 text-xs cursor-pointer bg-background">
-            <SelectValue placeholder="Сортировка" />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem
-                v-for="item in sortOptions"
-                :key="item.value"
-                :value="item.value"
-                class="text-xs cursor-pointer"
-            >
-              {{ item.label }}
-            </SelectItem>
-          </SelectContent>
-        </Select>
       </div>
 
       <ScrollArea
           ref="scrollAreaRef"
-          class="max-h-[360px] [&_[data-slot=scroll-area-viewport]>div]:block!"
+          class="max-h-90 [&_[data-slot=scroll-area-viewport]>div]:block!"
       >
         <div class="divide-y">
-        <template v-if="loading && results.length === 0">
-          <div v-for="i in 4" :key="i" class="flex items-center gap-3 p-3 animate-pulse">
-            <div class="size-11 rounded-md bg-muted shrink-0" />
-            <div class="flex-1 space-y-2">
-              <div class="h-3.5 w-3/4 rounded bg-muted" />
-              <div class="h-3 w-1/2 rounded bg-muted" />
+          <template v-if="loading && results.length === 0">
+            <div v-for="i in 4" :key="i" class="flex items-center gap-3 p-3 animate-pulse">
+              <div class="size-9 rounded-md bg-muted shrink-0" />
+              <div class="h-3.5 w-2/3 rounded bg-muted" />
             </div>
+          </template>
+
+          <div v-else-if="error" class="p-6 text-center space-y-2">
+            <AlertCircle class="size-6 text-destructive mx-auto" />
+            <p class="text-sm text-destructive">{{ error }}</p>
+            <Button variant="outline" size="sm" class="cursor-pointer" @click="executeSearch()">
+              Повторить
+            </Button>
           </div>
-        </template>
 
-        <div v-else-if="error" class="p-6 text-center space-y-2">
-          <AlertCircle class="size-6 text-destructive mx-auto" />
-          <p class="text-sm text-destructive">{{ error }}</p>
-          <Button variant="outline" size="sm" class="cursor-pointer" @click="executeSearch()">
-            Повторить
-          </Button>
-        </div>
+          <div v-else-if="results.length === 0" class="p-8 text-center">
+            <p class="text-sm font-medium">Ничего не найдено</p>
+            <p class="text-xs text-muted-foreground mt-1">
+              Попробуйте изменить запрос или переключить вкладку фильтра
+            </p>
+          </div>
 
-        <div v-else-if="results.length === 0" class="p-8 text-center">
-          <p class="text-sm font-medium">Ничего не найдено</p>
-          <p class="text-xs text-muted-foreground mt-1">
-            Попробуйте изменить запрос или переключить вкладку фильтра
-          </p>
-        </div>
+          <template v-else>
+            <button
+                v-for="item in results"
+                :key="`${item.type}-${item.id}`"
+                type="button"
+                class="w-full flex items-center gap-3 px-3 py-2.5 text-left hover:bg-accent/50 transition-colors group cursor-pointer"
+                :class="{ 'bg-accent/30': item.type === 'TITLE' && currentAudioId === item.id }"
+                @click="handleSelectItem(item)"
+            >
+              <div class="relative size-9 rounded-md bg-muted border flex items-center justify-center overflow-hidden shrink-0">
+                <FileAudio v-if="item.type === 'TITLE'" class="size-4 text-muted-foreground" />
+                <User v-else-if="item.type === 'AUTHOR'" class="size-4 text-muted-foreground" />
+                <Tag v-else class="size-4 text-muted-foreground" />
 
-        <template v-else>
-          <button
-              v-for="item in results"
-              :key="item.id"
-              type="button"
-              class="w-full flex items-center gap-3 p-3 text-left hover:bg-accent/50 transition-colors group cursor-pointer"
-              :class="{ 'bg-accent/30': currentAudioId === item.id }"
-              @click="playPauseAudio(item.id)"
-          >
-            <div class="relative size-11 rounded-md bg-muted border flex items-center justify-center overflow-hidden shrink-0">
-              <img
-                  v-if="item.coverUrl"
-                  :src="item.coverUrl"
-                  :alt="item.title"
-                  class="size-full object-cover"
-              />
-              <FileAudio v-else class="size-5 text-muted-foreground" />
-
-              <div
-                  class="absolute inset-0 bg-black/45 text-white flex items-center justify-center transition-opacity"
-                  :class="currentAudioId === item.id ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'"
-              >
-                <Loader2 v-if="audioLoading && currentAudioId === item.id" class="size-4 animate-spin" />
-                <Pause v-else-if="isPlaying && currentAudioId === item.id" class="size-4 fill-current" />
-                <Play v-else class="size-4 fill-current ml-0.5" />
-              </div>
-            </div>
-
-            <div class="flex-1 min-w-0">
-              <p
-                  class="text-sm font-medium truncate transition-colors group-hover:text-primary"
-                  :class="{ 'text-primary': currentAudioId === item.id }"
-              >
-                {{ item.title }}
-              </p>
-              <div class="flex items-center gap-2 mt-0.5">
-                <span class="text-xs text-muted-foreground truncate">
-                  {{ item.authorName }}
-                </span>
-                <Badge
-                    v-if="item.categoryName"
-                    variant="secondary"
-                    class="text-[10px] px-1.5 py-0 h-4 shrink-0"
+                <div
+                    v-if="item.type === 'TITLE'"
+                    class="absolute inset-0 bg-black/45 text-white flex items-center justify-center transition-opacity"
+                    :class="currentAudioId === item.id ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'"
                 >
-                  {{ item.categoryName }}
-                </Badge>
+                  <Loader2 v-if="audioLoading && currentAudioId === item.id" class="size-4 animate-spin" />
+                  <Pause v-else-if="isPlaying && currentAudioId === item.id" class="size-4 fill-current" />
+                  <Play v-else class="size-4 fill-current ml-0.5" />
+                </div>
               </div>
-            </div>
 
-            <span class="text-xs font-mono text-muted-foreground shrink-0">
-              {{ formatTime(item.durationMs ? item.durationMs / 1000 : null) }}
-            </span>
-          </button>
-        </template>
+              <span
+                  class="flex-1 min-w-0 text-sm font-medium truncate transition-colors group-hover:text-primary"
+                  :class="{ 'text-primary': item.type === 'TITLE' && currentAudioId === item.id }"
+              >
+                {{ item.name }}
+              </span>
+
+              <Badge
+                  :variant="item.type === 'TITLE' ? 'secondary' : 'outline'"
+                  class="text-[10px] px-1.5 py-0 h-5 shrink-0"
+              >
+                {{ typeLabels[item.type] }}
+              </Badge>
+            </button>
+          </template>
+
           <div
               v-if="results.length > 0 && hasMore"
               ref="sentinelRef"

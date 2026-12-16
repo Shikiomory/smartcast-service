@@ -1,12 +1,16 @@
-import type { Material } from './material'
+export type SearchItemType = 'TITLE' | 'AUTHOR' | 'GENRE'
+export type SearchScope = 'ALL' | SearchItemType
 
-export type SearchScope = 'ALL' | 'TITLE' | 'AUTHOR' | 'GENRE'
-export type SearchSort = 'RELEVANCE' | 'NEWEST' | 'POPULAR'
+export interface SearchItem {
+    type: SearchItemType
+    id: number
+    name: string
+}
 
 export interface SearchPageResponse {
-    content: Material[]
+    items: SearchItem[]
+    page: number
+    size: number
     totalElements: number
     totalPages: number
-    number: number
-    size: number
 }
