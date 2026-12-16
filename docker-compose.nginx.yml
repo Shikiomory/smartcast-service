@@ -23,6 +23,8 @@ services:
         condition: service_healthy
       rustfs:
         condition: service_healthy
+      elasticsearch:
+        condition: service_started
       kafka-topics-init:
         condition: service_completed_successfully
     volumes:
@@ -31,6 +33,7 @@ services:
     command: sh -c "./mvnw install -DskipTests && ./mvnw spring-boot:run -pl app"
     environment:
       - SPRING_PROFILES_ACTIVE=dev
+      - ELASTICSEARCH_URL=http://elasticsearch:9200
       - KEYCLOAK_INTERNAL_URL=http://keycloak:8080/auth
       - KEYCLOAK_EXTERNAL_URL=http://localhost/auth
       - FRONTEND_URL=http://localhost
@@ -45,6 +48,11 @@ services:
       - SPRING_KAFKA_BOOTSTRAP_SERVERS=kafka:9092
       - SPRING_KAFKA_PRODUCER_KEY_SERIALIZER=org.apache.kafka.common.serialization.StringSerializer
       - SPRING_KAFKA_PRODUCER_VALUE_SERIALIZER=org.apache.kafka.common.serialization.StringSerializer
+
+  elasticsearch:
+    extends:
+      file: docker-compose.dev.yml
+      service: elasticsearch
 
   smartcast-frontend:
     build:
@@ -203,6 +211,7 @@ services:
     restart: unless-stopped
 
 volumes:
+  elasticsearch_data:
   keycloak_data:
   postgres_data:
   rustfs_data:

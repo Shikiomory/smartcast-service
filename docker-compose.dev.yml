@@ -16,6 +16,8 @@ services:
         condition: service_healthy
       rustfs:
         condition: service_healthy
+      elasticsearch:
+        condition: service_started
       kafka-topics-init:
         condition: service_completed_successfully
 
@@ -27,6 +29,7 @@ services:
 
     environment:
       - SPRING_PROFILES_ACTIVE=dev
+      - ELASTICSEARCH_URL=http://elasticsearch:9200
       - KEYCLOAK_INTERNAL_URL=http://keycloak:8080
       - KEYCLOAK_EXTERNAL_URL=http://localhost:8180
       - FRONTEND_URL=http://localhost:5173
@@ -41,6 +44,16 @@ services:
       - SPRING_KAFKA_BOOTSTRAP_SERVERS=kafka:9092
       - SPRING_KAFKA_PRODUCER_KEY_SERIALIZER=org.apache.kafka.common.serialization.StringSerializer
       - SPRING_KAFKA_PRODUCER_VALUE_SERIALIZER=org.apache.kafka.common.serialization.StringSerializer
+
+  elasticsearch:
+    image: docker.elastic.co/elasticsearch/elasticsearch:9.6.0
+    environment:
+      discovery.type: single-node
+      xpack.security.enabled: "false"
+      ES_JAVA_OPTS: "-Xms512m -Xmx512m"
+    volumes:
+      - elasticsearch_data:/usr/share/elasticsearch/data
+    restart: unless-stopped
 
   smartcast-frontend:
     build:
@@ -205,6 +218,7 @@ services:
     restart: unless-stopped
 
 volumes:
+  elasticsearch_data:
   keycloak_data:
   postgres_data:
   rustfs_data:
