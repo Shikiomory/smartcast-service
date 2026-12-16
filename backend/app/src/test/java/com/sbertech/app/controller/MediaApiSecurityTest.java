@@ -21,6 +21,12 @@ import com.sbertech.app.service.UserService;
 import com.sbertech.core.RoleEnum;
 import com.sbertech.core.dto.AdminUserDto;
 import com.sbertech.core.dto.ContentStatisticsDto;
+import com.sbertech.app.service.ListeningHistoryService;
+import com.sbertech.app.service.SubtitleService;
+import com.sbertech.app.service.UserProfileService;
+import com.sbertech.core.dto.ListeningHistoryItemDto;
+import com.sbertech.core.dto.MaterialDto;
+import com.sbertech.core.dto.ProgressDto;
 import com.sbertech.core.dto.MaterialDetailsDto;
 import com.sbertech.core.dto.PlaylistDto;
 import com.sbertech.security.config.SecurityConfig;
@@ -52,6 +58,7 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.context.WebApplicationContext;
 import org.springframework.web.servlet.config.annotation.EnableWebMvc;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -78,6 +85,7 @@ class MediaApiSecurityTest {
     @Autowired ModerationService moderation;
     @Autowired CategoryRepository categories;
     @Autowired PlaylistService playlists;
+    @Autowired ListeningHistoryService history;
     @Autowired JwtDecoder jwtDecoder;
     @Autowired KeycloakAdminService keycloak;
     @Autowired ContentStatisticsRepository contentStatistics;
@@ -88,7 +96,7 @@ class MediaApiSecurityTest {
 
     @BeforeEach
     void setUp() {
-        reset(materials, catalog, moderation, categories, playlists, jwtDecoder, keycloak, accountAccess,
+        reset(materials, catalog, moderation, categories, playlists, history, jwtDecoder, keycloak, accountAccess,
                 contentStatistics, metrics);
         mvc = MockMvcBuilders.webAppContextSetup(context).apply(springSecurity())
                 .addFilters(accountAccessFilter).build();
@@ -227,6 +235,41 @@ class MediaApiSecurityTest {
         verify(playlists).create(eq("Listening"), any(Authentication.class));
     }
 
+    @Test
+    void guestCannotReadOrSaveListeningProgress() throws Exception {
+        mvc.perform(get("/rest-api/user/history").accept(MediaType.APPLICATION_JSON))
+                .andExpect(status().isUnauthorized());
+        mvc.perform(get("/rest-api/user/progress/42").accept(MediaType.APPLICATION_JSON))
+                .andExpect(status().isUnauthorized());
+        mvc.perform(put("/rest-api/user/progress/42").accept(MediaType.APPLICATION_JSON)
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"positionMs\":1000}"))
+                .andExpect(status().isUnauthorized());
+        verifyNoInteractions(history);
+    }
+
+    @Test
+    void authenticatedListenerCanReadHistoryAndSaveProgress() throws Exception {
+        var listener = jwt().jwt(token -> token.subject("history-listener"))
+                .authorities(new SimpleGrantedAuthority("ROLE_USER"));
+        var dto = new MaterialDto();
+        dto.setId(42L);
+        Instant listenedAt = Instant.parse("2026-12-16T10:00:00Z");
+        when(history.getHistory(any(Authentication.class)))
+                .thenReturn(List.of(new ListeningHistoryItemDto(dto, 13000L, listenedAt)));
+        when(history.getProgress(eq(42L), any(Authentication.class)))
+                .thenReturn(new ProgressDto(42L, 13000L, listenedAt));
+
+        mvc.perform(get("/rest-api/user/history").with(listener))
+                .andExpect(status().isOk()).andExpect(jsonPath("$[0].material.id").value(42))
+                .andExpect(jsonPath("$[0].positionMs").value(13000));
+        mvc.perform(get("/rest-api/user/progress/42").with(listener))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.positionMs").value(13000));
+        mvc.perform(put("/rest-api/user/progress/42").with(listener)
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"positionMs\":14000}"))
+                .andExpect(status().isNoContent());
+        verify(history).saveProgress(eq(42L), eq(14000L), any(Authentication.class));
+    }
+
     private String bearerForRole(String role) {
         String token = "test-token-" + role;
         when(jwtDecoder.decode(token)).thenReturn(Jwt.withTokenValue(token)
@@ -363,7 +406,7 @@ class MediaApiSecurityTest {
     @Import({SecurityConfig.class, AuthorController.class, PublicController.class, ModController.class,
             CategoryController.class, PlaylistController.class, AdminController.class, AuthController.class,
             AuthService.class, AccountAccessFilter.class, UserService.class, CurrentUserService.class,
-            AdminMetricsController.class})
+            AdminMetricsController.class, UserController.class})
     static class TestConfig {
         @Bean MaterialService materialService() { return mock(MaterialService.class); }
         @Bean CatalogService catalogService() { return mock(CatalogService.class); }
@@ -377,6 +420,9 @@ class MediaApiSecurityTest {
         @Bean AccountAccessRepository accountAccessRepository() { return mock(AccountAccessRepository.class); }
         @Bean ContentStatisticsRepository contentStatisticsRepository() { return mock(ContentStatisticsRepository.class); }
         @Bean AdminMetricsService adminMetricsService() { return mock(AdminMetricsService.class); }
+        @Bean ListeningHistoryService listeningHistoryService() { return mock(ListeningHistoryService.class); }
+        @Bean SubtitleService subtitleService() { return mock(SubtitleService.class); }
+        @Bean UserProfileService userProfileService() { return mock(UserProfileService.class); }
         @Bean JwtDecoder jwtDecoder() { return mock(JwtDecoder.class); }
 
         @Bean

@@ -2,7 +2,9 @@ import {computed, ref} from "vue";
 import { Howl } from "howler";
 import type { MaterialDetails } from '../types/material'
 import { request } from './api'
+import { historyService } from './historyService'
 
+const { getProgress, startTracking, stopTracking, flushProgress } = historyService()
 const isPlaying = ref(false)
 const volume = ref(1.0)
 const duration = ref<number | null>(null)
@@ -46,7 +48,8 @@ function getCurrentTime() {
     currentTime.value = sound?.seek() ?? null;
 }
 
-function initAudio(url: string) {
+function initAudio(url: string, startPosition = 0) {
+    stopTracking()
     if (sound) {
         sound.stop()
         sound.unload()
@@ -56,13 +59,37 @@ function initAudio(url: string) {
         src: [url],
         volume: volume.value,
         html5: true,
-        onload: () => { duration.value = sound?.duration() ?? null },
-        onplay: () => { startTimer(); isPlaying.value = true },
-        onpause: () => { stopTimer(); isPlaying.value = false },
-        onend: () => { stopTimer(); isPlaying.value = false; playNext() },
+        onload: () => {
+            const total = sound?.duration() ?? null
+            duration.value = total
+            if (startPosition > 0 && (!total || startPosition < total - 1)) {
+                sound?.seek(startPosition)
+                currentTime.value = startPosition
+            }
+        },
+        onplay: () => {
+            startTimer()
+            isPlaying.value = true
+            if (currentAudioId.value) {
+                startTracking(currentAudioId.value, () => Number(sound?.seek() ?? 0))
+            }
+        },
+        onpause: () => {
+            stopTimer()
+            isPlaying.value = false
+            void flushProgress()
+        },
+        onend: () => {
+            stopTimer()
+            isPlaying.value = false
+            void flushProgress(duration.value ?? currentTime.value ?? 0)
+            stopTracking()
+            playNext()
+        },
     });
-
 }
+
+
 async function playAudio(id?: number, fromQueue = false, preloaded?: MaterialDetails) {
     if (id && !fromQueue) {
         queue.value = []
@@ -75,11 +102,16 @@ async function playAudio(id?: number, fromQueue = false, preloaded?: MaterialDet
         duration.value = null
 
         try {
-            const data = preloaded ?? await request<MaterialDetails>(`/rest-api/public/materials/${id}`)
+            const [data, savedPosition] = await Promise.all([
+                preloaded ?? request<MaterialDetails>(`/rest-api/public/materials/${id}`),
+                getProgress(id),
+            ])
+
+            if (currentAudioId.value !== id) return
 
             if (data.audioUrl) {
                 currentTitle.value = data.title
-                initAudio(data.audioUrl)
+                initAudio(data.audioUrl, savedPosition)
             }
         } catch (error) {
             console.error("Ошибка загрузки аудио: ", error)

@@ -71,6 +71,7 @@ spring:
         - classpath:db/changelog/changes/002-create-playlists.sql
         - classpath:db/changelog/changes/003-create-account-access.sql
         - classpath:db/changelog/changes/003-create-catalog-search.sql
+        - classpath:db/changelog/changes/004-create-listening-history.sql
 
 search:
   elasticsearch-url: ${ELASTICSEARCH_URL:http://localhost:9200}

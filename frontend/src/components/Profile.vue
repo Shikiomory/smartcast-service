@@ -5,7 +5,8 @@ import { authService } from '../composables/authService'
 import { RouterLink, useRouter, useRoute } from 'vue-router'
 import { audioService } from '../composables/audioService'
 import { playlistService } from '../composables/playlistService'
-import { type MaterialDetails, type Playlist, formatStatus } from '../types/material'
+import { historyService } from '../composables/historyService'
+import { type MaterialDetails, type Playlist, type ListeningHistoryItem, formatStatus } from '../types/material'
 import { request } from '../composables/api'
 
 import {
@@ -36,8 +37,27 @@ import { Separator } from '@/components/ui/separator'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
+import { Progress } from '@/components/ui/progress'
+import { Skeleton } from '@/components/ui/skeleton'
+import { ScrollArea } from '@/components/ui/scroll-area'
 
-const { playPauseAudio, playPlaylist, currentAudioId, isPlaying, loading: audioLoading, queue } = audioService()
+const {
+  playPauseAudio,
+  playPlaylist,
+  currentAudioId,
+  isPlaying,
+  loading: audioLoading,
+  queue,
+  formatTime,
+} = audioService()
+
+const {
+  history,
+  loading: historyLoading,
+  error: historyError,
+  loadHistory,
+} = historyService()
+
 const {
   playlists,
   loading: playlistsLoading,
@@ -64,6 +84,9 @@ const activeTab = ref((route.query.tab as string) || 'general')
 
 watch(activeTab, (newTab) => {
   router.replace({ query: { ...route.query, tab: newTab } })
+  if (newTab === 'history') {
+    void loadHistory(history.value.length > 0)
+  }
 })
 
 watch(
@@ -216,6 +239,15 @@ function handlePlayPlaylist(playlist: Playlist, startId?: number) {
   playPlaylist(ids, startId)
 }
 
+function handlePlayHistory(startId: number) {
+  if (currentAudioId.value === startId) {
+    playPauseAudio(startId)
+    return
+  }
+  const ids = history.value.map((item) => item.material.id)
+  playPlaylist(ids, startId)
+}
+
 function connectMaterialSocket() {
   const apiOrigin = import.meta.env.VITE_API_URL || window.location.origin
   const brokerURL = `${apiOrigin.replace('http', 'ws')}/ws`
@@ -238,9 +270,26 @@ function connectMaterialSocket() {
   stompClient.activate()
 }
 
+//история
+function getPercent(item: ListeningHistoryItem) {
+  if (!item.material.durationMs) return 0
+  return Math.min(100, Math.round((item.positionMs / item.material.durationMs) * 100))
+}
+
+function formatDate(value: string) {
+  return new Date(value).toLocaleString('ru-RU', {
+    day: 'numeric',
+    month: 'short',
+    hour: '2-digit',
+    minute: '2-digit',
+  })
+}
+
+
 onMounted(() => {
   loadMaterials()
   loadPlaylists()
+  if (activeTab.value === 'history') loadHistory()
   connectMaterialSocket()
 })
 
@@ -644,17 +693,108 @@ onUnmounted(() => {
         </div>
       </TabsContent>
 
-      <TabsContent value="history" class="mt-4">
-        <Card>
+      <TabsContent value="history" class="mt-4 space-y-4">
+        <Alert v-if="historyError" variant="destructive">
+          <AlertCircle class="size-4" />
+          <AlertTitle>Ошибка</AlertTitle>
+          <AlertDescription>{{ historyError }}</AlertDescription>
+        </Alert>
+
+        <Card v-if="historyLoading && history.length === 0">
+          <CardContent class="pt-6 space-y-3">
+            <div v-for="i in 3" :key="i" class="flex items-center gap-3 p-3 rounded-lg border">
+              <Skeleton class="size-12 rounded-md shrink-0" />
+              <div class="flex-1 space-y-2">
+                <Skeleton class="h-4 w-2/3" />
+                <Skeleton class="h-3 w-1/3" />
+                <Skeleton class="h-1.5 w-full" />
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card v-else-if="history.length === 0">
           <CardContent class="flex flex-col items-center justify-center text-center p-8 sm:p-12 space-y-4">
             <History class="size-12 text-muted-foreground stroke-1" />
-
             <div class="space-y-1">
               <CardTitle class="text-lg">История прослушиваний пуста</CardTitle>
               <CardDescription>
                 Здесь будут отображаться материалы, которые вы воспроизводили.
               </CardDescription>
             </div>
+          </CardContent>
+        </Card>
+
+        <Card v-else>
+          <CardContent class="pt-6">
+            <ScrollArea class="max-h-[560px] pr-3">
+              <div class="divide-y rounded-lg border">
+                <div
+                    v-for="item in history"
+                    :key="item.material.id"
+                    class="flex items-center gap-3.5 p-3 hover:bg-accent/40 transition-colors cursor-pointer group"
+                    @click="handlePlayHistory(item.material.id)"
+                >
+                  <div class="relative size-12 rounded-md overflow-hidden bg-muted flex items-center justify-center shrink-0 border">
+                    <img
+                        v-if="item.material.coverUrl"
+                        :src="item.material.coverUrl"
+                        :alt="item.material.title"
+                        class="size-full object-cover"
+                    />
+                    <FileAudio v-else class="size-5 text-muted-foreground" />
+
+                    <div
+                        class="absolute inset-0 bg-black/40 flex items-center justify-center transition-opacity"
+                        :class="currentAudioId === item.material.id ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'"
+                    >
+                      <Loader2
+                          v-if="audioLoading && currentAudioId === item.material.id"
+                          class="size-4 text-white animate-spin"
+                      />
+                      <Pause
+                          v-else-if="isPlaying && currentAudioId === item.material.id"
+                          class="size-4 text-white fill-white"
+                      />
+                      <Play v-else class="size-4 text-white fill-white ml-0.5" />
+                    </div>
+                  </div>
+
+                  <div class="flex-1 min-w-0 space-y-1.5">
+                    <div class="flex items-center justify-between gap-2">
+                      <p
+                          class="text-sm font-medium truncate transition-colors"
+                          :class="currentAudioId === item.material.id ? 'text-primary' : 'group-hover:text-primary'"
+                      >
+                        {{ item.material.title }}
+                      </p>
+
+                      <div class="flex items-center gap-2 shrink-0">
+                        <Badge v-if="getPercent(item) >= 98" variant="secondary" class="gap-1 text-[11px] px-1.5 py-0">
+                          <Check class="size-3" />
+                          Прослушано
+                        </Badge>
+                        <span class="text-xs text-muted-foreground">
+                          {{ formatDate(item.lastListenedAt) }}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div class="flex items-center justify-between gap-2 text-xs text-muted-foreground">
+                      <span class="truncate">{{ item.material.authorName }}</span>
+                      <span class="font-mono shrink-0">
+                        {{ formatTime(item.positionMs / 1000) }}
+                        <template v-if="item.material.durationMs">
+                          / {{ formatTime(item.material.durationMs / 1000) }}
+                        </template>
+                      </span>
+                    </div>
+
+                    <Progress v-if="item.material.durationMs" :model-value="getPercent(item)" class="h-1" />
+                  </div>
+                </div>
+              </div>
+            </ScrollArea>
           </CardContent>
         </Card>
       </TabsContent>

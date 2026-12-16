@@ -77,3 +77,15 @@ export interface SubtitleDto {
     fullText: string
     words: SubtitleWord[]
 }
+
+export interface ListeningProgress {
+    materialId: number
+    positionMs: number
+    lastListenedAt: string | null
+}
+
+export interface ListeningHistoryItem {
+    material: Material
+    positionMs: number
+    lastListenedAt: string
+}

@@ -383,6 +383,78 @@ class MediaUploadIntegrationTest {
                 """, String.class, subject)).containsExactlyInAnyOrder("First playlist", "Second playlist");
     }
 
+    @Test
+    void listeningHistoryPersistsPositionAndIsPrivate() throws Exception {
+        var listener = jwt().jwt(token -> token.subject("history-listener"))
+                .authorities(new SimpleGrantedAuthority("ROLE_USER"));
+        var other = jwt().jwt(token -> token.subject("history-other"))
+                .authorities(new SimpleGrantedAuthority("ROLE_USER"));
+
+        long audioId = jdbc.queryForObject("""
+                INSERT INTO media_asset(bucket, object_key, type, content_type, size_bytes)
+                VALUES ('smartcast-media-test', 'history/test.mp3', 'ORIGINAL_AUDIO', 'audio/mpeg', 1)
+                RETURNING id
+                """, Long.class);
+        long materialId = jdbc.queryForObject("""
+                INSERT INTO material(author_id, title, type, status, category_id, source_audio_id, duration_ms)
+                VALUES ((SELECT id FROM app_user WHERE keycloak_id = ?),
+                        'History test', 'PODCAST', 'PUBLISHED', (SELECT min(id) FROM category), ?, 120000)
+                RETURNING id
+                """, Long.class, LEGACY_AUTHOR_SUBJECT, audioId);
+        String progressUrl = "/rest-api/user/progress/" + materialId;
+        String historyUrl = "/rest-api/user/history";
+
+        mvc.perform(get(historyUrl).accept(MediaType.APPLICATION_JSON))
+                .andExpect(status().isUnauthorized());
+        mvc.perform(put(progressUrl).accept(MediaType.APPLICATION_JSON)
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"positionMs\":1000}"))
+                .andExpect(status().isUnauthorized());
+
+        mvc.perform(get(progressUrl).with(listener))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.positionMs").value(0));
+        mvc.perform(get(historyUrl).with(listener))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(0));
+
+        mvc.perform(put(progressUrl).with(listener)
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"positionMs\":25000}"))
+                .andExpect(status().isNoContent());
+        mvc.perform(put(progressUrl).with(listener)
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"positionMs\":10000}"))
+                .andExpect(status().isNoContent());
+
+        mvc.perform(get(progressUrl).with(listener))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.positionMs").value(10000));
+        mvc.perform(get(historyUrl).with(listener))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].material.id").value(materialId))
+                .andExpect(jsonPath("$[0].positionMs").value(10000))
+                .andExpect(jsonPath("$[0].lastListenedAt").exists());
+        mvc.perform(get(historyUrl).with(other))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(0));
+        mvc.perform(get(progressUrl).with(other))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.positionMs").value(0));
+
+        mvc.perform(put(progressUrl).with(listener)
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"positionMs\":-1}"))
+                .andExpect(status().isBadRequest());
+        mvc.perform(put(progressUrl).with(listener)
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"positionMs\":200000}"))
+                .andExpect(status().isNoContent());
+        mvc.perform(get(progressUrl).with(listener))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.positionMs").value(120000));
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM listening_progress WHERE material_id = ?",
+                Integer.class, materialId)).isEqualTo(1);
+
+        jdbc.update("UPDATE material SET status='HIDDEN' WHERE id=?", materialId);
+        mvc.perform(get(historyUrl).with(listener))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(0));
+        mvc.perform(get(progressUrl).with(listener))
+                .andExpect(status().isNotFound());
+        jdbc.update("DELETE FROM material WHERE id=?", materialId);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM listening_progress WHERE material_id = ?",
+                Integer.class, materialId)).isZero();
+    }
+
     private long createPlaylist(String name, RequestPostProcessor account) throws Exception {
         String response = mvc.perform(post("/rest-api/user/playlists").with(account)
                         .contentType(MediaType.APPLICATION_JSON)
