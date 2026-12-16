@@ -2,7 +2,6 @@
 import {
   Play,
   Pause,
-  Search,
   LogOut,
   Loader2,
   ShieldCheck,
@@ -20,9 +19,9 @@ import { authService } from "./composables/authService"
 import { audioService } from "./composables/audioService"
 import { playlistService } from "./composables/playlistService"
 import NowPlayingOverlay from "./components/NowPlayingOverlay.vue"
+import SearchDropdown from "./components/SearchDropDown.vue"
 
 import { Slider } from "@/components/ui/slider"
-import { Input } from "@/components/ui/input"
 import { Button } from "@/components/ui/button"
 
 const { login, registration, logout, isAuthenticated, authStatus, isModerator, isAdmin } = authService()
@@ -95,10 +94,7 @@ onMounted(() => {
           </RouterLink>
         </div>
 
-        <div class="relative w-full max-w-xs hidden md:block">
-          <Search class="absolute left-3 top-1/2 -translate-y-1/2 size-4 text-muted-foreground" />
-          <Input type="search" placeholder="Поиск..." class="pl-9 h-9 w-full bg-muted/40 rounded-full"/>
-        </div>
+        <SearchDropdown />
 
         <nav class="flex items-center gap-6 text-sm font-medium">
           <RouterLink to="/" class="text-muted-foreground transition-colors hover:text-foreground" active-class="!text-foreground font-semibold">
