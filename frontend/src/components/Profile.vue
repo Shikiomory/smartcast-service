@@ -5,7 +5,8 @@ import { authService } from '../composables/authService'
 import { RouterLink, useRouter, useRoute } from 'vue-router'
 import { audioService } from '../composables/audioService'
 import { playlistService } from '../composables/playlistService'
-import { type MaterialDetails, type Playlist, formatStatus } from '../types/material'
+import { type MaterialDetails, type Playlist, type ListeningHistoryItem, formatStatus } from '../types/material'
+import { getListeningHistory, historyRevision } from '../composables/listeningHistory'
 import { request } from '../composables/api'
 
 import {
@@ -35,9 +36,10 @@ import { Badge } from '@/components/ui/badge'
 import { Separator } from '@/components/ui/separator'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { Progress } from '@/components/ui/progress'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 
-const { playPauseAudio, playPlaylist, currentAudioId, isPlaying, loading: audioLoading, queue } = audioService()
+const { playPauseAudio, playPlaylist, currentAudioId, isPlaying, loading: audioLoading, queue, formatTime, currentTime, duration } = audioService()
 const {
   playlists,
   loading: playlistsLoading,
@@ -74,6 +76,68 @@ watch(
       }
     }
 )
+
+// История прослушиваний
+const history = ref<ListeningHistoryItem[]>([])
+const historyLoading = ref(false)
+const historyError = ref<string | null>(null)
+let historyRequest = 0
+
+async function loadHistory(quiet = false) {
+  const sequence = ++historyRequest
+  const owner = user.value.username
+  if (!quiet) historyLoading.value = true
+  historyError.value = null
+  try {
+    const items = await getListeningHistory()
+    if (sequence === historyRequest && user.value.isAuthenticated && user.value.username === owner) {
+      history.value = items
+    }
+  } catch (error) {
+    if (sequence === historyRequest) {
+      historyError.value = error instanceof Error ? error.message : 'Не удалось загрузить историю'
+    }
+  } finally {
+    if (sequence === historyRequest) historyLoading.value = false
+  }
+}
+
+watch(activeTab, (tab) => {
+  if (tab === 'history') void loadHistory()
+}, { immediate: true })
+
+watch(historyRevision, () => {
+  if (activeTab.value === 'history') void loadHistory(true)
+})
+
+watch(() => user.value.username, () => {
+  historyRequest++
+  history.value = []
+  if (user.value.isAuthenticated && activeTab.value === 'history') void loadHistory()
+})
+
+function historyPosition(item: ListeningHistoryItem) {
+  return currentAudioId.value === item.material.id && !audioLoading.value && currentTime.value !== null
+    ? currentTime.value * 1000
+    : item.positionMs
+}
+
+function historyDuration(item: ListeningHistoryItem) {
+  return currentAudioId.value === item.material.id && duration.value !== null
+    ? duration.value * 1000
+    : item.material.durationMs
+}
+
+function historyPercent(item: ListeningHistoryItem) {
+  const total = historyDuration(item)
+  return total && total > 0 ? Math.min(100, Math.floor(historyPosition(item) / total * 100)) : 0
+}
+
+function formatListenedAt(value: string) {
+  return new Date(value).toLocaleString('ru-RU', {
+    day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit',
+  })
+}
 
 // Материалы автора
 const materials = ref<MaterialDetails[]>([])
@@ -395,7 +459,7 @@ onUnmounted(() => {
                 </div>
               </div>
 
-              <div class="flex-1 min-w-0 space-y-1.5">
+              <div class="flex-1 min-w-0 space-y-1.5 text-left">
                 <div class="flex items-start justify-between gap-3">
                   <h3 class="font-semibold text-base leading-snug line-clamp-2 group-hover:text-primary transition-colors">
                     {{ item.title }}
@@ -644,16 +708,73 @@ onUnmounted(() => {
         </div>
       </TabsContent>
 
-      <TabsContent value="history" class="mt-4">
-        <Card>
+      <TabsContent value="history" class="mt-4 space-y-4">
+        <Alert v-if="historyError" variant="destructive" class="flex items-center gap-3">
+          <AlertCircle class="size-4 shrink-0" />
+          <div class="flex-1">
+            <AlertTitle>Не удалось загрузить историю</AlertTitle>
+            <AlertDescription>{{ historyError }}</AlertDescription>
+          </div>
+          <Button variant="outline" size="sm" @click="loadHistory()">Повторить</Button>
+        </Alert>
+
+        <Card v-else-if="historyLoading">
+          <CardContent class="flex justify-center p-8">
+            <Loader2 class="size-6 animate-spin text-muted-foreground" />
+          </CardContent>
+        </Card>
+
+        <Card v-else-if="!history.length">
           <CardContent class="flex flex-col items-center justify-center text-center p-8 sm:p-12 space-y-4">
             <History class="size-12 text-muted-foreground stroke-1" />
-
             <div class="space-y-1">
               <CardTitle class="text-lg">История прослушиваний пуста</CardTitle>
               <CardDescription>
                 Здесь будут отображаться материалы, которые вы воспроизводили.
               </CardDescription>
+            </div>
+            <Button as-child variant="outline" size="sm">
+              <RouterLink to="/">Перейти в каталог</RouterLink>
+            </Button>
+          </CardContent>
+        </Card>
+
+        <Card v-else>
+          <CardHeader>
+            <CardTitle class="text-lg">История прослушиваний</CardTitle>
+            <CardDescription>Продолжайте слушать с сохранённого места.</CardDescription>
+          </CardHeader>
+          <CardContent class="divide-y">
+            <div v-for="item in history" :key="item.material.id" class="flex items-center gap-3 py-4 first:pt-0 last:pb-0">
+              <div class="size-14 shrink-0 rounded-md bg-muted overflow-hidden flex items-center justify-center">
+                <img v-if="item.material.coverUrl" :src="item.material.coverUrl" alt="" class="size-full object-cover" />
+                <FileAudio v-else class="size-6 text-muted-foreground" />
+              </div>
+              <div class="flex-1 min-w-0 space-y-1.5 text-left">
+                <p class="font-medium truncate">{{ item.material.title }}</p>
+                <p class="text-xs text-muted-foreground truncate">
+                  {{ item.material.authorName }} · {{ formatListenedAt(item.lastListenedAt) }}
+                </p>
+                <Progress v-if="historyDuration(item)" :model-value="historyPercent(item)" class="h-1.5" />
+                <p class="text-xs text-muted-foreground tabular-nums">
+                  {{ formatTime(historyPosition(item) / 1000) }}
+                  <template v-if="historyDuration(item)">
+                    / {{ formatTime((historyDuration(item) ?? 0) / 1000) }} · {{ historyPercent(item) }}%
+                  </template>
+                </p>
+              </div>
+              <Button
+                  variant="outline"
+                  size="icon"
+                  class="shrink-0 rounded-full cursor-pointer"
+                  :disabled="audioLoading && currentAudioId === item.material.id"
+                  :aria-label="isPlaying && currentAudioId === item.material.id ? 'Пауза' : 'Продолжить прослушивание'"
+                  @click="playPauseAudio(item.material.id)"
+              >
+                <Loader2 v-if="audioLoading && currentAudioId === item.material.id" class="size-4 animate-spin" />
+                <Pause v-else-if="isPlaying && currentAudioId === item.material.id" class="size-4" />
+                <Play v-else class="size-4" />
+              </Button>
             </div>
           </CardContent>
         </Card>

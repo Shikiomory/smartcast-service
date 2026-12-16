@@ -2,6 +2,8 @@ import {computed, ref} from "vue";
 import { Howl } from "howler";
 import type { MaterialDetails } from '../types/material'
 import { request } from './api'
+import { authService } from './authService'
+import { getListeningProgress, saveListeningProgress } from './listeningHistory'
 
 const isPlaying = ref(false)
 const volume = ref(1.0)
@@ -15,6 +17,34 @@ const queue = ref<number[]>([])
 let sound: Howl | null = null;
 let timer: number | null = null;
 let previousVolume = 1.0;
+const { user } = authService()
+const SAVE_INTERVAL_MS = 10_000
+let loadSequence = 0
+let trackStarted = false
+let trackEnded = false
+let trackOwner: string | null = null
+let lastSavedAt = 0
+let seekSaveTimer: ReturnType<typeof setTimeout> | null = null
+
+function cancelSeekSave() {
+    if (seekSaveTimer !== null) clearTimeout(seekSaveTimer)
+    seekSaveTimer = null
+}
+
+function flushProgress(position?: number): Promise<void> {
+    cancelSeekSave()
+    const id = currentAudioId.value
+    if (!trackStarted || !trackOwner || id === null || !sound) return Promise.resolve()
+    const seconds = position ?? sound.seek()
+    if (typeof seconds !== 'number') return Promise.resolve()
+    lastSavedAt = Date.now()
+    return saveListeningProgress(id, trackEnded ? (duration.value ?? seconds) : seconds, trackOwner)
+}
+
+// Save when a tab becomes hidden (including many refresh/close situations).
+document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') void flushProgress()
+})
 
 const currentIndex = computed(() => {
     if (!currentAudioId.value) return -1
@@ -44,49 +74,124 @@ function stopTimer() {
 
 function getCurrentTime() {
     currentTime.value = sound?.seek() ?? null;
+    if (Date.now() - lastSavedAt >= SAVE_INTERVAL_MS) {
+        lastSavedAt = Date.now()
+        void flushProgress()
+    }
 }
 
-function initAudio(url: string) {
-    if (sound) {
-        sound.stop()
-        sound.unload()
-        sound = null
-    }
-    sound = new Howl({
-        src: [url],
+function releaseAudio() {
+    stopTimer()
+    cancelSeekSave()
+    const oldSound = sound
+    sound = null
+    oldSound?.unload()
+    isPlaying.value = false
+    trackStarted = false
+    trackEnded = false
+    trackOwner = null
+}
+
+function initAudio(data: MaterialDetails, startPosition: number, owner: string | null) {
+    if (!data.audioUrl) return
+    const nextSound = new Howl({
+        src: [data.audioUrl],
         volume: volume.value,
         html5: true,
-        onload: () => { duration.value = sound?.duration() ?? null },
-        onplay: () => { startTimer(); isPlaying.value = true },
-        onpause: () => { stopTimer(); isPlaying.value = false },
-        onend: () => { stopTimer(); isPlaying.value = false; playNext() },
-    });
-
+        onload: () => {
+            if (sound !== nextSound) return
+            const length = nextSound.duration()
+            duration.value = length
+            // A completed track starts from the beginning on the next listen.
+            const savedDuration = data.durationMs ? data.durationMs / 1000 : length
+            const resumeAt = startPosition >= Math.min(length, savedDuration)
+                ? 0 : Math.max(0, startPosition)
+            if (resumeAt > 0) nextSound.seek(resumeAt)
+            currentTime.value = resumeAt
+            loading.value = false
+            nextSound.play()
+        },
+        onplay: () => {
+            if (sound !== nextSound) return
+            trackStarted = true
+            trackEnded = false
+            startTimer()
+            isPlaying.value = true
+            currentTime.value = nextSound.seek()
+            void flushProgress()
+        },
+        onpause: () => {
+            if (sound !== nextSound) return
+            stopTimer()
+            isPlaying.value = false
+            currentTime.value = nextSound.seek()
+            void flushProgress()
+        },
+        onend: () => {
+            if (sound !== nextSound) return
+            stopTimer()
+            isPlaying.value = false
+            trackEnded = true
+            currentTime.value = nextSound.duration()
+            void flushProgress(currentTime.value)
+            playNext()
+        },
+        onloaderror: () => {
+            if (sound !== nextSound) return
+            releaseAudio()
+            currentAudioId.value = null
+            currentTime.value = null
+            duration.value = null
+            loading.value = false
+        },
+        onplayerror: () => {
+            if (sound !== nextSound) return
+            loading.value = false
+            isPlaying.value = false
+        },
+    })
+    sound = nextSound
+    trackOwner = data.status === 'PUBLISHED' ? owner : null
 }
+
 async function playAudio(id?: number, fromQueue = false, preloaded?: MaterialDetails) {
     if (id && !fromQueue) {
         queue.value = []
     }
 
     if (id && currentAudioId.value !== id) {
+        void flushProgress()
+        releaseAudio()
+        const sequence = ++loadSequence
         loading.value = true
         currentAudioId.value = id
         currentTime.value = 0
+        currentTitle.value = ''
         duration.value = null
 
         try {
             const data = preloaded ?? await request<MaterialDetails>(`/rest-api/public/materials/${id}`)
-
-            if (data.audioUrl) {
-                currentTitle.value = data.title
-                initAudio(data.audioUrl)
-            }
+            const owner = user.value.isAuthenticated ? user.value.username : null
+            const resumeAt = owner && data.status === 'PUBLISHED' ? await getListeningProgress(id) : 0
+            if (sequence !== loadSequence) return
+            if (!data.audioUrl) throw new Error('Аудиофайл недоступен')
+            currentTitle.value = data.title
+            initAudio(data, resumeAt, owner)
         } catch (error) {
+            if (sequence !== loadSequence) return
             console.error("Ошибка загрузки аудио: ", error)
-            return
-        } finally {
+            releaseAudio()
+            currentAudioId.value = null
+            currentTime.value = null
             loading.value = false
         }
+        return
+    }
+    if (loading.value || sound?.playing()) return
+    if (trackEnded) {
+        sound?.seek(0)
+        currentTime.value = 0
+        trackEnded = false
     }
     sound?.play();
 }
@@ -133,8 +238,14 @@ function playPrev() {
 
 
 function seekAudio(value: number) {
-    sound?.seek(value)
-    currentTime.value = value
+    if (!sound || loading.value || !Number.isFinite(value)) return
+    const target = Math.max(0, Math.min(duration.value ?? value, value))
+    trackEnded = false
+    sound.seek(target)
+    currentTime.value = target
+    // Avoid sending a request for every intermediate slider movement.
+    cancelSeekSave()
+    seekSaveTimer = setTimeout(() => void flushProgress(target), 600)
 }
 
 function setVolume(value: number) {
@@ -187,5 +298,6 @@ export function audioService() {
         setVolume,
         toggleMute,
         formatTime,
+        flushProgress,
     }
 }

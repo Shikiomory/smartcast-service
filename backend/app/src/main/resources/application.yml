@@ -70,3 +70,4 @@ spring:
       schema-locations:
         - classpath:db/changelog/changes/002-create-playlists.sql
         - classpath:db/changelog/changes/003-create-account-access.sql
+        - classpath:db/changelog/changes/004-create-listening-history.sql

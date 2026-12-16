@@ -1,10 +1,12 @@
 
 package com.sbertech.app.controller;
 
-import com.sbertech.core.dto.MaterialDto;
+import com.sbertech.core.dto.ListeningHistoryItemDto;
+import com.sbertech.core.dto.ProgressDto;
 import com.sbertech.core.dto.UserDto;
 import com.sbertech.core.dto.SubtitleDto;
 import com.sbertech.app.service.SubtitleService;
+import com.sbertech.app.service.ListeningHistoryService;
 import com.sbertech.app.service.UserProfileService;
 import lombok.AllArgsConstructor;
 import org.springframework.http.ResponseEntity;
@@ -20,6 +22,7 @@ public class UserController {
 
     private SubtitleService subtitleService;
     private UserProfileService userProfileService;
+    private ListeningHistoryService listeningHistoryService;
 
     //получение интерактивной расшифровки
     @GetMapping("/subtitles/{id}")
@@ -72,13 +75,24 @@ public class UserController {
 
     //история прослушивания
     @GetMapping("/history")
-    public ResponseEntity<List<MaterialDto>> getHistory() {
-        return ResponseEntity.ok(userProfileService.getHistory());
+    public ResponseEntity<List<ListeningHistoryItemDto>> getHistory(Authentication authentication) {
+        return ResponseEntity.ok(listeningHistoryService.getHistory(authentication));
     }
 
     //получение прогресса прослушивания
     @GetMapping("/progress/{id}")
-    public ResponseEntity<?> getProgress(@PathVariable Long id) {
-        return ResponseEntity.ok(userProfileService.getProgress(id));
+    public ResponseEntity<ProgressDto> getProgress(@PathVariable Long id, Authentication authentication) {
+        return ResponseEntity.ok(listeningHistoryService.getProgress(id, authentication));
     }
+
+    //сохранение прогресса прослушивания
+    @PutMapping("/progress/{id}")
+    public ResponseEntity<Void> saveProgress(@PathVariable Long id,
+                                             @RequestBody ProgressRequest request,
+                                             Authentication authentication) {
+        listeningHistoryService.saveProgress(id, request.positionMs(), authentication);
+        return ResponseEntity.noContent().build();
+    }
+
+    public record ProgressRequest(Long positionMs) {}
 }

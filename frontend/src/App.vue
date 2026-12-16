@@ -43,6 +43,8 @@ const {
   seekAudio,
   setVolume,
   toggleMute,
+  pauseAudio,
+  flushProgress,
 } = audioService()
 const { clearPlaylists } = playlistService()
 
@@ -70,8 +72,10 @@ const volumeValue = computed({
   }
 })
 
-function handleLogout() {
+async function handleLogout() {
   isPlayerExpanded.value = false
+  pauseAudio()
+  await flushProgress()
   clearPlaylists()
   logout()
 }
