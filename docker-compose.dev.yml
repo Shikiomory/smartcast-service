@@ -15,6 +15,8 @@ services:
         condition: service_healthy
       rustfs:
         condition: service_healthy
+      elasticsearch:
+        condition: service_started
       kafka-topics-init:
         condition: service_completed_successfully
 
@@ -28,6 +30,7 @@ services:
       - SPRING_PROFILES_ACTIVE=dev
       - MANAGEMENT_ADDRESS=0.0.0.0
       - PROMETHEUS_URL=http://prometheus:9090
+      - ELASTICSEARCH_URL=http://elasticsearch:9200
       - KEYCLOAK_INTERNAL_URL=http://keycloak:8080
       - KEYCLOAK_EXTERNAL_URL=http://localhost:8180
       - FRONTEND_URL=http://localhost:5173
@@ -53,6 +56,16 @@ services:
     volumes:
       - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - prometheus_data:/prometheus
+
+  elasticsearch:
+    image: docker.elastic.co/elasticsearch/elasticsearch:9.6.0
+    environment:
+      discovery.type: single-node
+      xpack.security.enabled: "false"
+      ES_JAVA_OPTS: "-Xms512m -Xmx512m"
+    volumes:
+      - elasticsearch_data:/usr/share/elasticsearch/data
+    restart: unless-stopped
 
   smartcast-frontend:
     build:
@@ -217,6 +230,7 @@ services:
     restart: unless-stopped
 
 volumes:
+  elasticsearch_data:
   keycloak_data:
   postgres_data:
   rustfs_data:
