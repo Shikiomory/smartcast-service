@@ -70,3 +70,8 @@ spring:
       schema-locations:
         - classpath:db/changelog/changes/002-create-playlists.sql
         - classpath:db/changelog/changes/003-create-account-access.sql
+        - classpath:db/changelog/changes/003-create-catalog-search.sql
+
+search:
+  elasticsearch-url: ${ELASTICSEARCH_URL:http://localhost:9200}
+  index: ${ELASTICSEARCH_INDEX:smartcast-catalog-v1}
