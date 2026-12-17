@@ -3,6 +3,7 @@
 import { FileAudio, Play, Pause, AlertCircle, Inbox, Loader2, ListPlus, Check } from "@lucide/vue";
 import { onMounted, ref, watch } from "vue";
 import { RouterLink } from "vue-router";
+import PublicPlaylists from "./PublicPlaylists.vue";
 import { audioService } from "../composables/audioService.ts";
 import { authService } from "../composables/authService";
 import { playlistService } from "../composables/playlistService";
@@ -76,7 +77,8 @@ onMounted(() => {
 </script>
 
 <template>
-  <div class="w-full max-w-7xl mx-auto p-6 md:p-8">
+  <div class="w-full max-w-7xl mx-auto p-6 md:p-8 space-y-8">
+    <PublicPlaylists />
 
     <Alert v-if="errorMessage" variant="destructive" class="flex items-center justify-between gap-4">
       <div class="flex items-start gap-2.5">

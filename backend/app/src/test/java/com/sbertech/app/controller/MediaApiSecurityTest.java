@@ -29,6 +29,7 @@ import com.sbertech.core.dto.MaterialDto;
 import com.sbertech.core.dto.ProgressDto;
 import com.sbertech.core.dto.MaterialDetailsDto;
 import com.sbertech.core.dto.PlaylistDto;
+import com.sbertech.core.dto.PublicPlaylistDto;
 import com.sbertech.security.config.SecurityConfig;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -224,7 +225,7 @@ class MediaApiSecurityTest {
     @Test
     void listenerCanCreatePlaylist() throws Exception {
         when(playlists.create(eq("Listening"), any(Authentication.class)))
-                .thenReturn(new PlaylistDto(51L, "Listening", List.of()));
+                .thenReturn(new PlaylistDto(51L, "Listening", List.of(), false));
 
         mvc.perform(post("/rest-api/user/playlists")
                         .header(HttpHeaders.AUTHORIZATION, bearerForRole("USER"))
@@ -233,6 +234,38 @@ class MediaApiSecurityTest {
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.id").value(51));
         verify(playlists).create(eq("Listening"), any(Authentication.class));
+    }
+
+    @Test
+    void guestCanReadPublicPlaylistsButCannotChangeVisibility() throws Exception {
+        when(playlists.listPublic()).thenReturn(List.of(
+                new PublicPlaylistDto(51L, "Listening", "Author", List.of())));
+
+        mvc.perform(get("/rest-api/public/playlists").accept(MediaType.APPLICATION_JSON))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].id").value(51))
+                .andExpect(jsonPath("$[0].ownerName").value("Author"));
+        mvc.perform(patch("/rest-api/user/playlists/51/visibility")
+                        .accept(MediaType.APPLICATION_JSON)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"publiclyVisible\":true}"))
+                .andExpect(status().isUnauthorized());
+        verify(playlists).listPublic();
+        verifyNoMoreInteractions(playlists);
+    }
+
+    @Test
+    void authenticatedListenerCanRequestVisibilityChange() throws Exception {
+        when(playlists.updateVisibility(eq(51L), eq(true), any(Authentication.class)))
+                .thenReturn(new PlaylistDto(51L, "Listening", List.of(), true));
+
+        mvc.perform(patch("/rest-api/user/playlists/51/visibility")
+                        .header(HttpHeaders.AUTHORIZATION, bearerForRole("USER"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"publiclyVisible\":true}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.publiclyVisible").value(true));
+        verify(playlists).updateVisibility(eq(51L), eq(true), any(Authentication.class));
     }
 
     @Test
@@ -404,7 +437,7 @@ class MediaApiSecurityTest {
     @Configuration
     @EnableWebMvc
     @Import({SecurityConfig.class, AuthorController.class, PublicController.class, ModController.class,
-            CategoryController.class, PlaylistController.class, AdminController.class, AuthController.class,
+            CategoryController.class, PlaylistController.class, PublicPlaylistController.class, AdminController.class, AuthController.class,
             AuthService.class, AccountAccessFilter.class, UserService.class, CurrentUserService.class,
             AdminMetricsController.class, UserController.class})
     static class TestConfig {

@@ -27,6 +27,14 @@ export interface Playlist {
     id: number
     name: string
     items: Material[]
+    publiclyVisible: boolean
+}
+
+export interface PublicPlaylist {
+    id: number
+    name: string
+    ownerName: string
+    items: Material[]
 }
 
 export interface Material {

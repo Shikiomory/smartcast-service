@@ -37,6 +37,12 @@ public class PlaylistController {
         return playlistService.rename(id, request.name(), authentication);
     }
 
+    @PatchMapping("/{id}/visibility")
+    public PlaylistDto updateVisibility(@PathVariable Long id, @RequestBody VisibilityRequest request,
+                                        Authentication authentication) {
+        return playlistService.updateVisibility(id, request.publiclyVisible(), authentication);
+    }
+
     @DeleteMapping("/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void delete(@PathVariable Long id, Authentication authentication) {
@@ -62,6 +68,7 @@ public class PlaylistController {
     }
 
     public record PlaylistRequest(String name) {}
+    public record VisibilityRequest(Boolean publiclyVisible) {}
     public record ItemRequest(Long materialId) {}
     public record OrderRequest(List<Long> materialIds) {}
 }

@@ -24,6 +24,9 @@ public class Playlist {
     @Column(name = "name", nullable = false, length = 120)
     private String name;
 
+    @Column(name = "is_public", nullable = false)
+    private boolean publiclyVisible = false;
+
     @OneToMany(mappedBy = "playlist", cascade = CascadeType.ALL, orphanRemoval = true)
     @OrderBy("position ASC")
     private List<PlaylistItem> items = new ArrayList<>();
