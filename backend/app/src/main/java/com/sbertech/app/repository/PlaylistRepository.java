@@ -14,6 +14,8 @@ public interface PlaylistRepository extends JpaRepository<Playlist, Long> {
 
     List<Playlist> findAllByOwner_KeycloakIdOrderByIdAsc(String subject);
 
+    List<Playlist> findAllByPubliclyVisibleTrueOrderByIdDesc();
+
     Optional<Playlist> findByIdAndOwner_KeycloakId(Long id, String subject);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)

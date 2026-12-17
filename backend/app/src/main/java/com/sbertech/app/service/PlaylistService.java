@@ -7,6 +7,8 @@ import com.sbertech.app.entity.PlaylistItem;
 import com.sbertech.app.repository.AudioContentRepository;
 import com.sbertech.app.repository.PlaylistRepository;
 import com.sbertech.core.dto.PlaylistDto;
+import com.sbertech.core.dto.MaterialDto;
+import com.sbertech.core.dto.PublicPlaylistDto;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.Authentication;
@@ -42,6 +44,24 @@ public class PlaylistService {
         return playlists.findAllByOwner_KeycloakIdOrderByIdAsc(subject).stream()
                 .map(this::toDto)
                 .toList();
+    }
+
+    @Transactional(readOnly = true)
+    public List<PublicPlaylistDto> listPublic() {
+        return playlists.findAllByPubliclyVisibleTrueOrderByIdDesc().stream()
+                .map(playlist -> new PublicPlaylistDto(playlist.getId(), playlist.getName(),
+                        playlist.getOwner().getDisplayName(), visibleMaterials(playlist)))
+                .toList();
+    }
+
+    @Transactional
+    public PlaylistDto updateVisibility(Long id, Boolean publiclyVisible, Authentication authentication) {
+        if (publiclyVisible == null) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Укажите видимость плейлиста");
+        }
+        Playlist playlist = lockOwnedPlaylist(id, authentication);
+        playlist.setPubliclyVisible(publiclyVisible);
+        return toDto(playlist);
     }
 
     @Transactional
@@ -119,8 +139,13 @@ public class PlaylistService {
     }
 
     private PlaylistDto toDto(Playlist playlist) {
-        return new PlaylistDto(playlist.getId(), playlist.getName(), visibleItems(playlist).stream()
-                .map(PlaylistItem::getMaterial).map(mapper::toDto).toList());
+        return new PlaylistDto(playlist.getId(), playlist.getName(), visibleMaterials(playlist),
+                playlist.isPubliclyVisible());
+    }
+
+    private List<MaterialDto> visibleMaterials(Playlist playlist) {
+        return visibleItems(playlist).stream()
+                .map(PlaylistItem::getMaterial).map(mapper::toDto).toList();
     }
 
     private List<PlaylistItem> visibleItems(Playlist playlist) {

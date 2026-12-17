@@ -64,6 +64,7 @@ const {
   loadPlaylists,
   createPlaylist,
   renamePlaylist,
+  updateVisibility,
   deletePlaylist,
   removeItem,
   reorderItems,
@@ -150,6 +151,21 @@ const creatingPlaylist = ref(false)
 const playlistError = ref<string | null>(null)
 const editingPlaylistId = ref<number | null>(null)
 const editingPlaylistName = ref('')
+
+const changingVisibilityId = ref<number | null>(null)
+
+async function handleVisibility(playlist: Playlist) {
+  if (changingVisibilityId.value !== null) return
+  changingVisibilityId.value = playlist.id
+  playlistError.value = null
+  try {
+    await updateVisibility(playlist.id, !playlist.publiclyVisible)
+  } catch (error) {
+    playlistError.value = error instanceof Error ? error.message : 'Не удалось изменить видимость плейлиста'
+  } finally {
+    changingVisibilityId.value = null
+  }
+}
 
 async function handleCreatePlaylist() {
   const trimmed = newPlaylistName.value.trim()
@@ -599,6 +615,21 @@ onUnmounted(() => {
                     <Trash2 class="size-4" />
                   </Button>
                 </div>
+              </div>
+              <div class="flex flex-wrap items-center justify-between gap-2 pt-2">
+                <Badge :variant="playlist.publiclyVisible ? 'secondary' : 'outline'">
+                  {{ playlist.publiclyVisible ? 'Публичный' : 'Личный' }}
+                </Badge>
+                <Button
+                    variant="outline"
+                    size="sm"
+                    class="cursor-pointer"
+                    :disabled="changingVisibilityId !== null"
+                    @click="handleVisibility(playlist)"
+                >
+                  <Loader2 v-if="changingVisibilityId === playlist.id" class="size-3.5 animate-spin" />
+                  {{ playlist.publiclyVisible ? 'Скрыть с главной' : 'Опубликовать на главной' }}
+                </Button>
               </div>
             </CardHeader>
 

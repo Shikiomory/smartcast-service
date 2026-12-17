@@ -4,6 +4,7 @@ import type { Playlist } from '../types/material'
 
 const playlists = ref<Playlist[]>([])
 const loading = ref(false)
+export const playlistRevision = ref(0)
 
 function upsertPlaylist(updated: Playlist) {
     const index = playlists.value.findIndex((p) => p.id === updated.id)
@@ -12,6 +13,7 @@ function upsertPlaylist(updated: Playlist) {
     } else {
         playlists.value.push(updated)
     }
+    playlistRevision.value++
 }
 
 async function loadPlaylists() {
@@ -41,11 +43,21 @@ async function renamePlaylist(id: number, name: string) {
     return updated
 }
 
+async function updateVisibility(id: number, publiclyVisible: boolean) {
+    const updated = await request<Playlist>(`/rest-api/user/playlists/${id}/visibility`, {
+        method: 'PATCH',
+        data: { publiclyVisible },
+    })
+    upsertPlaylist(updated)
+    return updated
+}
+
 async function deletePlaylist(id: number) {
     await request<void>(`/rest-api/user/playlists/${id}`, {
         method: 'DELETE',
     })
     playlists.value = playlists.value.filter((p) => p.id !== id)
+    playlistRevision.value++
 }
 
 async function addItem(playlistId: number, materialId: number) {
@@ -99,6 +111,7 @@ export function playlistService() {
         loadPlaylists,
         createPlaylist,
         renamePlaylist,
+        updateVisibility,
         deletePlaylist,
         addItem,
         removeItem,

@@ -299,6 +299,72 @@ class MediaUploadIntegrationTest {
     }
 
     @Test
+    void publicPlaylistsAreOptInAndReadOnlyForOtherUsers() throws Exception {
+        var owner = jwt().jwt(token -> token.subject("public-playlist-owner")
+                        .claim("preferred_username", "Public playlist owner"))
+                .authorities(new SimpleGrantedAuthority("ROLE_USER"));
+        var other = jwt().jwt(token -> token.subject("public-playlist-visitor"))
+                .authorities(new SimpleGrantedAuthority("ROLE_USER"));
+        long playlistId = createPlaylist("Public listening", owner);
+        String playlist = "/rest-api/user/playlists/" + playlistId;
+        String publicList = "/rest-api/public/playlists";
+        long first = legacyEpisodeId();
+        Long authorId = jdbc.queryForObject(
+                "SELECT id FROM app_user WHERE keycloak_id = ?", Long.class, LEGACY_AUTHOR_SUBJECT);
+        Long categoryId = jdbc.queryForObject("SELECT min(id) FROM category", Long.class);
+        long hidden = createPublishedMaterial("Hidden playlist episode", authorId, categoryId);
+
+        mvc.perform(get(playlist).with(owner))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.publiclyVisible").value(false));
+        mvc.perform(get(publicList)).andExpect(status().isOk())
+                .andExpect(jsonPath("$[?(@.id == " + playlistId + ")]").isEmpty());
+
+        for (long materialId : List.of(first, hidden)) {
+            mvc.perform(post(playlist + "/items").with(owner)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"materialId\":" + materialId + "}"))
+                    .andExpect(status().isOk());
+        }
+        jdbc.update("UPDATE material SET status = 'PENDING_MODERATION' WHERE id = ?", hidden);
+
+        mvc.perform(patch(playlist + "/visibility").with(other)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"publiclyVisible\":true}"))
+                .andExpect(status().isNotFound());
+        mvc.perform(patch(playlist + "/visibility").with(owner)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"publiclyVisible\":true}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.publiclyVisible").value(true));
+        assertThat(jdbc.queryForObject("SELECT is_public FROM playlist WHERE id = ?",
+                Boolean.class, playlistId)).isTrue();
+
+        mvc.perform(get(publicList).with(other))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].id").value(playlistId))
+                .andExpect(jsonPath("$[0].ownerName").value("Public playlist owner"))
+                .andExpect(jsonPath("$[0].items.length()").value(1))
+                .andExpect(jsonPath("$[0].items[0].id").value(first));
+        mvc.perform(get(publicList)).andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].id").value(playlistId));
+        mvc.perform(get(playlist).with(other)).andExpect(status().isNotFound());
+        mvc.perform(patch(playlist + "/visibility").with(other)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"publiclyVisible\":false}"))
+                .andExpect(status().isNotFound());
+
+        mvc.perform(patch(playlist + "/visibility").with(owner)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"publiclyVisible\":false}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.publiclyVisible").value(false));
+        mvc.perform(get(publicList)).andExpect(status().isOk())
+                .andExpect(jsonPath("$[?(@.id == " + playlistId + ")]").isEmpty());
+    }
+
+    @Test
     void concurrentDuplicateAddsKeepOnePlaylistItem() throws Exception {
         var owner = jwt().jwt(token -> token.subject("concurrent-playlist-owner"))
                 .authorities(new SimpleGrantedAuthority("ROLE_USER"));
