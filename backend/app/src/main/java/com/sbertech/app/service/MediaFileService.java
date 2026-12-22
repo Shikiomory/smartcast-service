@@ -67,15 +67,20 @@ public class MediaFileService {
         }
     }
 
-    // Вызывается внутри транзакции публикации. При откате удаляем уже загруженный объект.
-    public MediaAsset upload(MultipartFile file, MediaAssetType type, String folder) {
+    public MediaAsset upload(MultipartFile file, MediaAssetType type, String subFolder, String userId) {
         if (!TransactionSynchronizationManager.isSynchronizationActive()) {
             throw new IllegalStateException("Для загрузки файла требуется транзакция");
         }
+        if (userId == null || userId.isBlank()) {
+            throw new IllegalArgumentException("ID пользователя не совпадает");
+        }
+
+        String folderPath = "users/" + userId + (subFolder != null && !subFolder.isBlank() ? "/" + subFolder : "");
+        
         String bucket = storageService.getBucketName();
         String key;
         try {
-            key = storageService.uploadFile(file, folder);
+            key = storageService.uploadFile(file, folderPath);
         } catch (IOException exception) {
             throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Не удалось прочитать и загрузить файл");
         }

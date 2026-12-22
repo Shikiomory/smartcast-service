@@ -67,6 +67,16 @@ spring:
   sql:
     init:
       mode: always
+      schema-locations: classpath:db/changelog/changes/002-create-playlists.sql
+  data:
+    redis:
+      host: ${REDIS_HOST:redis}
+      port: ${REDIS_PORT:6379}
+    session:
+      store-type: redis
+      timeout: 30m # Время жизни сессии
+      redis:
+        namespace: smartcast:session
       schema-locations:
         - classpath:db/changelog/changes/002-create-playlists.sql
         - classpath:db/changelog/changes/003-create-account-access.sql
