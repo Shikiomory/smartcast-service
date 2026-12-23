@@ -2,10 +2,7 @@ package com.sbertech.app.controller;
 
 
 import com.sbertech.app.entity.ContentStatus;
-import com.sbertech.core.dto.ComplainDto;
-import com.sbertech.core.dto.ComplainResponseDto;
-import com.sbertech.core.dto.MaterialDto;
-import com.sbertech.core.dto.MaterialDetailsDto;
+import com.sbertech.core.dto.*;
 import com.sbertech.app.service.CatalogService;
 import com.sbertech.app.service.ComplainService;
 import com.sbertech.app.service.ModerationService;
@@ -48,10 +45,21 @@ public class ModController {
 
 
     //получение списка материалов (тоже в один эндпоинт можно с фильтрами)
-    @GetMapping("/materials")
+    @GetMapping(value = "/materials", params = {"!page", "!size"})
     public ResponseEntity<List<MaterialDto>> getMaterials(
             @RequestParam(defaultValue = "PENDING_MODERATION") ContentStatus status) {
         return ResponseEntity.ok(moderationService.getMaterials(status));
+    }
+
+    @GetMapping("/materials")
+    public ResponseEntity<PageResponse<MaterialDto>> getMaterials(
+            @RequestParam(defaultValue = "PENDING_MODERATION") ContentStatus status,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "20") int size) {
+
+        return ResponseEntity.ok(
+                moderationService.getMaterials(status, page, size)
+        );
     }
 
     @GetMapping("/materials/{id}")

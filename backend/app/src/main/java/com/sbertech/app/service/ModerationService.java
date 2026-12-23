@@ -10,6 +10,10 @@ import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
+import com.sbertech.core.dto.PageResponse;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
 
 import java.util.List;
 
@@ -41,6 +45,41 @@ public class ModerationService {
         }
         return contentRepository.findAllByStatus(status).stream()
                 .map(mapper::toDto).toList();
+    }
+
+    @Transactional(readOnly = true)
+    public PageResponse<MaterialDto> getMaterials(
+            ContentStatus status, int page, int size) {
+
+        if (status != ContentStatus.PENDING_MODERATION
+                && status != ContentStatus.PUBLISHED) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Доступны материалы на проверке и опубликованные материалы");
+        }
+
+        if (page < 0 || size < 1 || size > 100) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Некорректные параметры страницы");
+        }
+
+        Sort.Direction direction = status == ContentStatus.PENDING_MODERATION
+                ? Sort.Direction.ASC
+                : Sort.Direction.DESC;
+
+        PageRequest pageable = PageRequest.of(
+                page, size, Sort.by(direction, "id"));
+
+        Page<MaterialDto> materials = contentRepository
+                .findAllByStatus(status, pageable)
+                .map(mapper::toDto);
+
+        return new PageResponse<>(
+                materials.getContent(),
+                materials.getNumber(),
+                materials.getSize(),
+                materials.getTotalElements(),
+                materials.getTotalPages()
+        );
     }
 
     @Transactional(readOnly = true)

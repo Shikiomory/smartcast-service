@@ -7,8 +7,12 @@ import com.sbertech.app.repository.CategoryRepository;
 import com.sbertech.app.repository.TagRepository;
 import com.sbertech.core.dto.MaterialDetailsDto;
 import com.sbertech.core.dto.MaterialDto;
+import com.sbertech.core.dto.PageResponse;
 import com.sbertech.core.dto.StatusDto;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Service;
@@ -83,6 +87,38 @@ public class MaterialService {
     @Transactional(readOnly = true)
     public MaterialDetailsDto getOwnMaterial(Long id, Authentication authentication) {
         return mapper.toDetails(requireOwned(id, authentication));
+    }
+
+    @Transactional(readOnly = true)
+    public PageResponse<MaterialDetailsDto> getOwnMaterials(
+            Authentication authentication, int page, int size) {
+
+        if (page < 0 || size < 1 || size > 100) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Некорректные параметры страницы");
+        }
+
+        String subject = currentUserService.getSubject(authentication);
+
+        PageRequest pageable = PageRequest.of(
+                page, size, Sort.by(Sort.Direction.DESC, "id"));
+
+        Page<MaterialDetailsDto> materials = userRepository
+                .findByKeycloakId(subject)
+                .map(user -> contentRepository.findAllByAuthor_IdAndStatusNot(
+                        user.getId(),
+                        ContentStatus.DELETED,
+                        pageable
+                ).map(mapper::toDetails))
+                .orElseGet(() -> Page.empty(pageable));
+
+        return new PageResponse<>(
+                materials.getContent(),
+                materials.getNumber(),
+                materials.getSize(),
+                materials.getTotalElements(),
+                materials.getTotalPages()
+        );
     }
 
     @Transactional

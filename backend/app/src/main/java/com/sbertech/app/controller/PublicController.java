@@ -1,11 +1,6 @@
 package com.sbertech.app.controller;
 
-import com.sbertech.core.dto.AuthorDto;
-import com.sbertech.core.dto.MaterialDetailsDto;
-import com.sbertech.core.dto.MaterialDto;
-import com.sbertech.core.dto.TagDto;
-import com.sbertech.core.dto.CategoryDto;
-import com.sbertech.core.dto.FileUrlDto;
+import com.sbertech.core.dto.*;
 import com.sbertech.app.service.CatalogService;
 import lombok.AllArgsConstructor;
 import org.springframework.http.HttpStatus;
@@ -14,6 +9,8 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+import com.sbertech.app.entity.ContentType;
+import org.springframework.web.bind.annotation.RequestParam;
 
 import java.net.URI;
 import java.util.List;
@@ -45,6 +42,27 @@ public class PublicController {
     @GetMapping("/materials")
     public ResponseEntity<List<MaterialDto>> getMaterials() {
         return ResponseEntity.ok(catalogService.getMaterials());
+    }
+
+    // Фильтрация материалов с пагинацией
+    @GetMapping("/materials/filter")
+    public ResponseEntity<PageResponse> getFilteredMaterials(
+            @RequestParam(required = false) Long categoryId,
+            @RequestParam(required = false) ContentType type,
+            @RequestParam(required = false) String tag,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "20") int size) {
+
+        return ResponseEntity.ok(
+                catalogService.getFilteredMaterials(categoryId, type, tag, page, size)
+        );
+    }
+
+    // Статистика каталога
+    @GetMapping("/catalog/stats")
+    public ResponseEntity<CatalogStatsDto> getCatalogStats(
+            @RequestParam(required = false) ContentType type) {
+        return ResponseEntity.ok(catalogService.getCatalogStats(type));
     }
 
     //просмотр материала
