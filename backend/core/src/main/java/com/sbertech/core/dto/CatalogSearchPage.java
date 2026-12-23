@@ -6,7 +6,8 @@ public record CatalogSearchPage(List<Item> items, int page, int size, long total
     public enum Type {
         GENRE,
         AUTHOR,
-        TITLE
+        TITLE,
+        TAG
     }
 
     public record Item(Type type, long id, String name) {}

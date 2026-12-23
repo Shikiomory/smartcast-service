@@ -2,6 +2,7 @@ package com.sbertech.app.service;
 
 import com.sbertech.app.entity.AudioContent;
 import com.sbertech.app.entity.MediaAsset;
+import com.sbertech.app.entity.Tag;
 import com.sbertech.core.dto.FileUrlDto;
 import com.sbertech.core.dto.MaterialDetailsDto;
 import com.sbertech.core.dto.MaterialDto;
@@ -60,6 +61,10 @@ public class MaterialMapper {
         dto.setDurationMs(content.getDurationMs());
         dto.setLinksExpireAt(Instant.now().plus(LINK_LIFETIME));
         dto.setCoverUrl(content.getCover() == null ? null : url(content.getCover()));
+        dto.setTags(content.getTags().stream()
+                .map(Tag::getName)
+                .sorted()
+                .toList());
     }
 
     private MediaAsset playableAudio(AudioContent content) {
