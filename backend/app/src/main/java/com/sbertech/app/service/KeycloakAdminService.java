@@ -110,6 +110,31 @@ public class KeycloakAdminService {
         requireUser(id, adminHeaders());
     }
 
+    public void grantRole(String id, RoleEnum role) {
+        HttpHeaders headers = adminHeaders();
+        requireUser(id, headers);
+        KeycloakRole mapping;
+        try {
+            mapping = restTemplate.exchange(adminUri("roles", role.name()), HttpMethod.GET,
+                    new HttpEntity<>(headers), KeycloakRole.class).getBody();
+        } catch (RestClientException error) {
+            throw keycloakFailure(error);
+        }
+        if (mapping == null || mapping.id() == null || !role.name().equals(mapping.name())) {
+            throw keycloakFailure(null);
+        }
+
+        headers.setContentType(MediaType.APPLICATION_JSON);
+        try {
+            restTemplate.exchange(adminUri("users", id, "role-mappings", "realm"), HttpMethod.POST,
+                    new HttpEntity<>(List.of(mapping), headers), Void.class);
+        } catch (HttpClientErrorException.NotFound error) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Пользователь не найден", error);
+        } catch (RestClientException error) {
+            throw keycloakFailure(error);
+        }
+    }
+
     private void requireUser(String id, HttpHeaders headers) {
         if (isServiceAccount(readUser(id, headers))) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Операция недоступна для сервисного аккаунта");
@@ -247,7 +272,7 @@ public class KeycloakAdminService {
                                 Boolean enabled, String serviceAccountClientId) {}
 
     @JsonIgnoreProperties(ignoreUnknown = true)
-    private record KeycloakRole(String name) {}
+    private record KeycloakRole(String id, String name) {}
 
     /*  админский токен  */
     private String getAdminToken() {

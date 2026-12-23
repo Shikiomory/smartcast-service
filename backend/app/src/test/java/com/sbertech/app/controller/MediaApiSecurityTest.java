@@ -14,6 +14,7 @@ import com.sbertech.app.service.ComplainService;
 import com.sbertech.app.service.CurrentUserService;
 import com.sbertech.app.service.KeycloakAdminService;
 import com.sbertech.app.service.MaterialService;
+import com.sbertech.app.service.MaterialEngagementService;
 import com.sbertech.app.service.ModerationService;
 import com.sbertech.app.service.PlaylistService;
 import com.sbertech.app.service.TagService;
@@ -39,6 +40,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.mock.web.MockHttpSession;
@@ -56,6 +58,7 @@ import org.springframework.test.context.web.WebAppConfiguration;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.context.WebApplicationContext;
+import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.servlet.config.annotation.EnableWebMvc;
 
 import java.time.Instant;
@@ -81,6 +84,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class MediaApiSecurityTest {
     @Autowired WebApplicationContext context;
     @Autowired MaterialService materials;
+    @Autowired MaterialEngagementService engagement;
     @Autowired CatalogService catalog;
     @Autowired ModerationService moderation;
     @Autowired CategoryRepository categories;
@@ -96,7 +100,7 @@ class MediaApiSecurityTest {
 
     @BeforeEach
     void setUp() {
-        reset(materials, catalog, moderation, categories, playlists, history, jwtDecoder, keycloak, accountAccess,
+        reset(materials, engagement, catalog, moderation, categories, playlists, history, jwtDecoder, keycloak, accountAccess,
                 contentStatistics, metrics);
         mvc = MockMvcBuilders.webAppContextSetup(context).apply(springSecurity())
                 .addFilters(accountAccessFilter).build();
@@ -303,6 +307,8 @@ class MediaApiSecurityTest {
             mvc.perform(get("/rest-api/admin/users").with(account)).andExpect(status().isForbidden());
             mvc.perform(post("/rest-api/admin/block/user-id").with(account)).andExpect(status().isForbidden());
             mvc.perform(post("/rest-api/admin/unblock/user-id").with(account)).andExpect(status().isForbidden());
+            mvc.perform(put("/rest-api/admin/users/user-id/roles/ADMIN").with(account))
+                    .andExpect(status().isForbidden());
             mvc.perform(put("/rest-api/admin/users/user-id/password").with(account)
                             .contentType(MediaType.APPLICATION_JSON).content("{\"password\":\"new-secret\"}"))
                     .andExpect(status().isForbidden());
@@ -313,6 +319,83 @@ class MediaApiSecurityTest {
             mvc.perform(get("/rest-api/admin/metrics/series").with(account)).andExpect(status().isForbidden());
         }
         verifyNoInteractions(keycloak, contentStatistics, metrics);
+    }
+
+    @Test
+    void onlyAdminCanChooseAccountAndRole() throws Exception {
+        var admin = jwt().authorities(new SimpleGrantedAuthority("ROLE_ADMIN"));
+        mvc.perform(put("/rest-api/admin/users/listener/roles/MODERATOR").with(admin))
+                .andExpect(status().isNoContent());
+        mvc.perform(put("/rest-api/admin/users/listener/roles/realm-admin").with(admin))
+                .andExpect(status().isBadRequest());
+        verify(keycloak).grantRole("listener", RoleEnum.MODERATOR);
+        verifyNoMoreInteractions(keycloak);
+    }
+
+    @Test
+    void selfServiceAlwaysGrantsAuthorToCurrentAccount() throws Exception {
+        String path = "/rest-api/user/become-author";
+        mvc.perform(put(path).accept(MediaType.APPLICATION_JSON)).andExpect(status().isUnauthorized());
+        mvc.perform(put(path).with(oidcLogin().idToken(token -> token.subject("listener")))
+                        .param("id", "other").param("role", "ADMIN"))
+                .andExpect(status().isNoContent());
+        mvc.perform(put(path).with(jwt().jwt(token -> token.subject("second"))))
+                .andExpect(status().isNoContent());
+        verify(keycloak).grantRole("listener", RoleEnum.AUTHOR);
+        verify(keycloak).grantRole("second", RoleEnum.AUTHOR);
+        verifyNoMoreInteractions(keycloak);
+    }
+
+    @Test
+    void promotionUpdatesStatusAndAuthorAccessInTheSameBrowserSession() throws Exception {
+        MockHttpSession session = listenerSession();
+        mvc.perform(get("/rest-api/author/materials").session(session)).andExpect(status().isForbidden());
+
+        mvc.perform(put("/rest-api/user/become-author").session(session)).andExpect(status().isNoContent());
+        mvc.perform(put("/rest-api/user/become-author").session(session)).andExpect(status().isNoContent());
+        mvc.perform(get("/rest-api/auth/status").session(session))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.role").value("AUTHOR"))
+                .andExpect(jsonPath("$.roles").value(org.hamcrest.Matchers.containsInAnyOrder("USER", "AUTHOR")));
+        mvc.perform(get("/rest-api/author/materials").session(session)).andExpect(status().isOk());
+        mvc.perform(get("/rest-api/admin/users").session(session)).andExpect(status().isForbidden());
+    }
+
+    @Test
+    void failedKeycloakGrantLeavesListenerSessionUnchanged() throws Exception {
+        MockHttpSession session = listenerSession();
+        doThrow(new ResponseStatusException(HttpStatus.BAD_GATEWAY))
+                .when(keycloak).grantRole("listener", RoleEnum.AUTHOR);
+
+        mvc.perform(put("/rest-api/user/become-author").session(session)).andExpect(status().isBadGateway());
+        mvc.perform(get("/rest-api/author/materials").session(session)).andExpect(status().isForbidden());
+        mvc.perform(get("/rest-api/auth/status").session(session))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.role").value("USER"));
+    }
+
+    private MockHttpSession listenerSession() throws Exception {
+        var login = oidcLogin()
+                .idToken(token -> token.subject("listener").claim("realm_access", Map.of("roles", List.of("USER"))))
+                .authorities(new SimpleGrantedAuthority("ROLE_USER"));
+        var result = mvc.perform(get("/rest-api/auth/status").with(login))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.role").value("USER")).andReturn();
+        return (MockHttpSession) result.getRequest().getSession(false);
+    }
+
+    @Test
+    void guestsCanViewButOnlyUsersCanLikeAndOnlyAuthorsCanReadStatistics() throws Exception {
+        String path = "/rest-api/user/materials/7/like";
+        mvc.perform(put("/rest-api/public/materials/7/views/4d10a2c2-9dc8-4bdb-9866-e7cc4c1a704a"))
+                .andExpect(status().isNoContent());
+        mvc.perform(put(path).accept(MediaType.APPLICATION_JSON)).andExpect(status().isUnauthorized());
+        mvc.perform(delete(path).accept(MediaType.APPLICATION_JSON)).andExpect(status().isUnauthorized());
+        mvc.perform(get(path).accept(MediaType.APPLICATION_JSON)).andExpect(status().isUnauthorized());
+        for (String endpoint : List.of("views", "likes")) {
+            mvc.perform(get("/rest-api/author/" + endpoint).with(jwt()))
+                    .andExpect(status().isForbidden());
+        }
+        verify(engagement).recordView(eq(7L), any());
+        verifyNoMoreInteractions(engagement);
     }
 
     @Test
@@ -418,9 +501,11 @@ class MediaApiSecurityTest {
     @Import({SecurityConfig.class, AuthorController.class, PublicController.class, ModController.class,
             CategoryController.class, PlaylistController.class, AdminController.class, AuthController.class,
             AuthService.class, AccountAccessFilter.class, UserService.class, CurrentUserService.class,
-            AdminMetricsController.class, UserController.class})
+            AdminMetricsController.class, UserController.class, AccountRoleController.class,
+            MaterialEngagementController.class})
     static class TestConfig {
         @Bean MaterialService materialService() { return mock(MaterialService.class); }
+        @Bean MaterialEngagementService engagementService() { return mock(MaterialEngagementService.class); }
         @Bean CatalogService catalogService() { return mock(CatalogService.class); }
         @Bean ModerationService moderationService() { return mock(ModerationService.class); }
         @Bean ComplainService complainService() { return mock(ComplainService.class); }

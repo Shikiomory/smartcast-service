@@ -8,9 +8,7 @@ import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.oauth2.core.oidc.user.OidcUser;
 import org.springframework.stereotype.Service;
 
-import java.util.HashSet;
-import java.util.List;
-import java.util.Map;
+import java.util.Collection;
 import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -35,7 +33,7 @@ public class AuthService {
         return user;
     }
 
-    public UserDto getCurrentUser(OidcUser oidcUser) {
+    public UserDto getCurrentUser(OidcUser oidcUser, Collection<? extends GrantedAuthority> authorities) {
         UserDto user = new UserDto();
         user.setUsername(oidcUser.getPreferredUsername());
         user.setEmail(oidcUser.getEmail());
@@ -43,24 +41,12 @@ public class AuthService {
         user.setLastName(oidcUser.getFamilyName());
         user.setBlocked(false);
 
-        Map<String, Object> realmAccess = oidcUser.getClaimAsMap("realm_access");
-        Set<RoleEnum> roles = new HashSet<>();
-
-        if (realmAccess != null && realmAccess.containsKey("roles")) {
-            List<String> roleNames = (List<String>) realmAccess.get("roles");
-            for (String roleName : roleNames) {
-                RoleEnum role = mapToRoleEnum(roleName);
-                if (role != null) roles.add(role);
-            }
-        } else {
-            roles = oidcUser.getAuthorities().stream()
-                    .map(GrantedAuthority::getAuthority)
-                    .filter(auth -> auth.startsWith("ROLE_"))
-                    .map(auth -> auth.substring(5))
-                    .map(this::mapToRoleEnum)
-                    .filter(Objects::nonNull)
-                    .collect(Collectors.toSet());
-        }
+        Set<RoleEnum> roles = authorities.stream()
+                .map(GrantedAuthority::getAuthority)
+                .filter(name -> name != null && name.startsWith("ROLE_"))
+                .map(name -> mapToRoleEnum(name.substring(5)))
+                .filter(Objects::nonNull)
+                .collect(Collectors.toSet());
 
         user.setRoles(roles);
         user.setRole(pickPrimaryRole(roles));

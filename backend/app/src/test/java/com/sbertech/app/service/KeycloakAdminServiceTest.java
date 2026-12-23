@@ -71,6 +71,33 @@ class KeycloakAdminServiceTest {
     }
 
     @Test
+    void assignsOnlyTheSelectedRealmRoleWithoutReplacingOtherRoles() {
+        expectUser("alice");
+        server.expect(requestTo(BASE + "/admin/realms/smartcast/roles/AUTHOR"))
+                .andExpect(header("Authorization", "Bearer service-token"))
+                .andRespond(withSuccess("""
+                        {"id":"role-id","name":"AUTHOR","composite":false}
+                        """, MediaType.APPLICATION_JSON));
+        server.expect(requestTo(USERS + "/user-id/role-mappings/realm"))
+                .andExpect(method(HttpMethod.POST))
+                .andExpect(header("Authorization", "Bearer service-token"))
+                .andExpect(content().json("""
+                        [{"id":"role-id","name":"AUTHOR"}]
+                        """))
+                .andRespond(withStatus(HttpStatus.NO_CONTENT));
+
+        service.grantRole("user-id", RoleEnum.AUTHOR);
+    }
+
+    @Test
+    void serviceAccountsCannotReceiveApplicationRoles() {
+        expectUser("service-account-smartcast-admin");
+        assertThatExceptionOfType(ResponseStatusException.class)
+                .isThrownBy(() -> service.grantRole("user-id", RoleEnum.ADMIN))
+                .satisfies(error -> assertThat(error.getStatusCode()).isEqualTo(HttpStatus.CONFLICT));
+    }
+
+    @Test
     void blockDisablesAccount() {
         expectUser("alice");
         server.expect(requestTo(USERS + "/user-id"))
