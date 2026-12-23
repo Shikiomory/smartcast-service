@@ -20,6 +20,8 @@ public class MaterialDto {
     private String categoryName;
     private String coverUrl;
     private Long durationMs;
+    private long viewCount;
+    private long likeCount;
     private Instant linksExpireAt;
     private List<String> tags;
 }

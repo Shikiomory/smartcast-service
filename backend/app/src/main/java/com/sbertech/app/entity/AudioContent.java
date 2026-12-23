@@ -3,6 +3,7 @@ package com.sbertech.app.entity;
 import jakarta.persistence.*;
 import lombok.Getter;
 import lombok.Setter;
+import org.hibernate.annotations.Formula;
 
 import java.util.HashSet;
 import java.util.Set;
@@ -61,6 +62,12 @@ public class AudioContent {
 
     @Column(name = "duration_ms")
     private Long durationMs;
+
+    @Formula("(select count(*) from material_view v where v.material_id = id)")
+    private long viewCount;
+
+    @Formula("(select count(*) from material_like l where l.material_id = id)")
+    private long likeCount;
 
     @Column(name = "media_version", nullable = false)
     private Integer mediaVersion = 1;

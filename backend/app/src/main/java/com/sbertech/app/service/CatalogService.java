@@ -11,6 +11,8 @@ import com.sbertech.app.entity.ContentStatus;
 import com.sbertech.app.repository.AudioContentRepository;
 import com.sbertech.app.repository.CategoryRepository;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -36,8 +38,27 @@ public class CatalogService {
         return null;
     }
 
+    @Transactional(readOnly = true)
     public List<AuthorDto> getAuthors() {
-        return null;
+        return contentRepository.findPublishedAuthors();
+    }
+
+    @Transactional(readOnly = true)
+    public AuthorDto.Page getAuthor(long id, String query, int page, int size) {
+        String title = query.strip();
+        if (page < 0 || size < 1 || size > 100 || (long) page * size > Integer.MAX_VALUE || title.length() > 255) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Проверьте параметры q, page и size");
+        }
+        AudioContent header = contentRepository.findAuthorHeader(id)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Автор не найден"));
+        var author = header.getAuthor();
+        var request = PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "id"));
+        var materials = contentRepository.findByAuthor_IdAndStatusAndTitleContainingIgnoreCase(
+                id, ContentStatus.PUBLISHED, title, request);
+        return new AuthorDto.Page(id, author.getDisplayName(), author.getBio(),
+                mapper.imageUrl(author.getAvatar()), mapper.imageUrl(header.getCover()),
+                materials.map(mapper::toDto).getContent(), page, size,
+                materials.getTotalElements(), materials.getTotalPages());
     }
 
     @Transactional(readOnly = true)

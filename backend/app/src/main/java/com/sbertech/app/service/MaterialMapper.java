@@ -59,12 +59,18 @@ public class MaterialMapper {
         dto.setCategoryId(content.getCategory().getId());
         dto.setCategoryName(content.getCategory().getName());
         dto.setDurationMs(content.getDurationMs());
+        dto.setViewCount(content.getViewCount());
+        dto.setLikeCount(content.getLikeCount());
         dto.setLinksExpireAt(Instant.now().plus(LINK_LIFETIME));
-        dto.setCoverUrl(content.getCover() == null ? null : url(content.getCover()));
+        dto.setCoverUrl(imageUrl(content.getCover()));
         dto.setTags(content.getTags().stream()
                 .map(Tag::getName)
                 .sorted()
                 .toList());
+    }
+
+    String imageUrl(MediaAsset image) {
+        return image == null ? null : url(image);
     }
 
     private MediaAsset playableAudio(AudioContent content) {

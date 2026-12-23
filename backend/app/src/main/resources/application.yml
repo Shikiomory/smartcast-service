@@ -73,6 +73,7 @@ spring:
         - classpath:db/changelog/changes/003-create-catalog-search.sql
         - classpath:db/changelog/changes/004-create-listening-history.sql
         - classpath:db/changelog/changes/005-add-tag-search.sql
+        - classpath:db/changelog/changes/006-create-material-engagement.sql
 
 search:
   elasticsearch-url: ${ELASTICSEARCH_URL:http://localhost:9200}

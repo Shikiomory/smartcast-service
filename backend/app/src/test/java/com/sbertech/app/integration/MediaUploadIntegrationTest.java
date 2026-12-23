@@ -455,6 +455,75 @@ class MediaUploadIntegrationTest {
                 Integer.class, materialId)).isZero();
     }
 
+    @Test
+    void playbackRetriesAndLikesAreIdempotentAndAuthorStatisticsArePrivate() throws Exception {
+        long authorId = jdbc.queryForObject("""
+                INSERT INTO app_user(keycloak_id, display_name) VALUES ('counter-owner', 'Owner') RETURNING id
+                """, Long.class);
+        long id = createPublishedMaterial("Counters", authorId, jdbc.queryForObject("SELECT min(id) FROM category", Long.class));
+        var owner = jwt().jwt(token -> token.subject("counter-owner"))
+                .authorities(new SimpleGrantedAuthority("ROLE_AUTHOR"));
+        var other = jwt().jwt(token -> token.subject("counter-other"))
+                .authorities(new SimpleGrantedAuthority("ROLE_AUTHOR"));
+        var user = jwt().jwt(token -> token.subject("counter-listener"));
+        String details = "/rest-api/public/materials/" + id;
+        String view = details + "/views/00b929dc-5df3-4f06-93fd-291a2b125c28";
+        String like = "/rest-api/user/materials/" + id + "/like";
+
+        mvc.perform(get(details)).andExpect(jsonPath("$.viewCount").value(0));
+        for (int attempt = 0; attempt < 2; attempt++) {
+            mvc.perform(put(view)).andExpect(status().isNoContent());
+            mvc.perform(put(like).with(user)).andExpect(status().isNoContent());
+        }
+        mvc.perform(put(details + "/views/9ad272c8-7b6c-4897-853b-6e9042451591")).andExpect(status().isNoContent());
+        mvc.perform(get(like).with(other)).andExpect(jsonPath("$.liked").value(false));
+        mvc.perform(put(like).with(other)).andExpect(status().isNoContent());
+        mvc.perform(get(details)).andExpect(jsonPath("$.viewCount").value(2)).andExpect(jsonPath("$.likeCount").value(2));
+        mvc.perform(delete(like).with(user)).andExpect(status().isNoContent());
+        mvc.perform(delete(like).with(user)).andExpect(status().isNoContent());
+        mvc.perform(get(like).with(other)).andExpect(jsonPath("$.liked").value(true));
+        mvc.perform(get("/rest-api/author/views").with(owner))
+                .andExpect(jsonPath("$.total").value(2)).andExpect(jsonPath("$.items[0].materialId").value(id));
+        mvc.perform(get("/rest-api/author/likes").with(owner))
+                .andExpect(jsonPath("$.total").value(1)).andExpect(jsonPath("$.items[0].count").value(1));
+        mvc.perform(get("/rest-api/author/likes").with(other))
+                .andExpect(jsonPath("$.total").value(0)).andExpect(jsonPath("$.items").isEmpty());
+
+        jdbc.update("UPDATE material SET status='HIDDEN' WHERE id=?", id);
+        mvc.perform(put(view)).andExpect(status().isNotFound());
+        mvc.perform(put(like).with(user)).andExpect(status().isNotFound());
+        jdbc.update("DELETE FROM material WHERE id=?", id);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM material_like WHERE material_id=?", Long.class, id)).isZero();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM material_view WHERE material_id=?", Long.class, id)).isZero();
+    }
+
+    @Test
+    void authorPageFiltersOnlyPublishedTitlesOfThatAuthor() throws Exception {
+        long authorId = jdbc.queryForObject("""
+                INSERT INTO app_user(keycloak_id, display_name) VALUES ('page-owner', 'Storyteller') RETURNING id
+                """, Long.class);
+        long category = jdbc.queryForObject("SELECT min(id) FROM category", Long.class);
+        String page = "/rest-api/public/authors/" + authorId;
+        long hidden = createPublishedMaterial("Deep draft", authorId, category);
+        jdbc.update("UPDATE material SET status='PENDING_MODERATION' WHERE id=?", hidden);
+        mvc.perform(get(page)).andExpect(status().isNotFound());
+        long first = createPublishedMaterial("Deep sea", authorId, category);
+        createPublishedMaterial("Space", authorId, category);
+        createPublishedMaterial("Deep ocean", authorId, category);
+        long otherId = jdbc.queryForObject("SELECT author_id FROM material WHERE id=?", Long.class, legacyEpisodeId());
+        createPublishedMaterial("Deep space", otherId, category);
+
+        mvc.perform(get(page).param("q", "  EEP ").param("size", "1").param("page", "1"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.name").value("Storyteller"))
+                .andExpect(jsonPath("$.totalElements").value(2)).andExpect(jsonPath("$.totalPages").value(2))
+                .andExpect(jsonPath("$.items[0].id").value(first))
+                .andExpect(jsonPath("$.items[0].likeCount").value(0));
+        mvc.perform(get(page).param("q", "%")).andExpect(status().isOk()).andExpect(jsonPath("$.items").isEmpty());
+        mvc.perform(get(page).param("size", "101")).andExpect(status().isBadRequest());
+        mvc.perform(get("/rest-api/public/authors")).andExpect(status().isOk())
+                .andExpect(jsonPath("$[?(@.name == 'Storyteller')].id").value(org.hamcrest.Matchers.hasSize(1)));
+    }
+
     private long createPlaylist(String name, RequestPostProcessor account) throws Exception {
         String response = mvc.perform(post("/rest-api/user/playlists").with(account)
                         .contentType(MediaType.APPLICATION_JSON)
