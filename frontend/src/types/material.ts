@@ -156,3 +156,11 @@ export function canDeleteMaterial(status: MaterialStatus): boolean {
 export function requiresAudioReplacement(status: MaterialStatus): boolean {
     return status === 'PROCESSING_ERROR'
 }
+
+export interface PageResponse<T> {
+    items: T[]
+    page: number
+    size: number
+    totalElements: number
+    totalPages: number
+}

@@ -135,13 +135,19 @@ function handleClick() {
     </div>
 
     <div class="flex items-center gap-2 sm:gap-2.5 shrink-0">
-      <Badge
+      <RouterLink
           v-if="item.categoryName"
-          variant="secondary"
-          class="hidden md:inline-flex shrink-0 max-w-44 truncate rounded-full text-[11px] font-medium px-2.5 py-0.5"
+          :to="{ name: 'home', query: { category: item.categoryId } }"
+          class="hidden md:inline-flex max-w-44"
+          @click.stop
       >
-        {{ item.categoryName }}
-      </Badge>
+        <Badge
+            variant="secondary"
+            class="max-w-full rounded-full text-[11px] font-medium px-2.5 py-0.5 cursor-pointer hover:bg-primary/10 hover:text-primary transition-colors"
+        >
+          <span class="truncate">{{ item.categoryName }}</span>
+        </Badge>
+      </RouterLink>
 
       <div
           v-if="isAuthenticated()"

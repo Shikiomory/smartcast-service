@@ -20,7 +20,7 @@ import {
 
 import { audioService } from '../../composables/audioService'
 import { request, ApiError } from '../../composables/api'
-import { type MaterialDetails, formatStatus, canEditMaterial, canDeleteMaterial } from '../../types/material'
+import { type MaterialDetails, type PageResponse, formatStatus, canEditMaterial, canDeleteMaterial } from '../../types/material'
 
 import MaterialTags from '../cards/MaterialTags.vue'
 import {
@@ -46,6 +46,13 @@ const {
   formatTime,
 } = audioService()
 
+const PAGE_SIZE = 10
+const page = ref(0)
+const totalPages = ref(0)
+const totalElements = ref(0)
+const loadingMore = ref(false)
+const moreError = ref<string | null>(null)
+
 const materials = ref<MaterialDetails[]>([])
 const isLoading = ref(false)
 const errorMessage = ref<string | null>(null)
@@ -56,7 +63,7 @@ const deleteError = ref('')
 const actionNotice = ref('')
 
 function askDelete(item: MaterialDetails) {
-  if (deleting.value || isLoading.value || !canDeleteMaterial(item.status)) return
+  if (deleting.value || isLoading.value || loadingMore.value || !canDeleteMaterial(item.status)) return
   actionNotice.value = ''
   deleteError.value = ''
   selected.value = item
@@ -68,14 +75,16 @@ function onDialogChange(open: boolean) {
 
 async function confirmDelete() {
   const item = selected.value
-  if (!item || deleting.value || isLoading.value || !canDeleteMaterial(item.status)) return
+  if (!item || deleting.value || isLoading.value || loadingMore.value || !canDeleteMaterial(item.status)) return
   deleting.value = true
   deleteError.value = ''
   try {
     await request<void>(`/rest-api/author/delete/${item.id}`, { method: 'DELETE' })
     materials.value = materials.value.filter(m => m.id !== item.id)
+    totalElements.value = Math.max(0, totalElements.value - 1)
     selected.value = null
     actionNotice.value = `Запись «${item.title}» удалена.`
+    await loadMaterials()
   } catch (error) {
     if (error instanceof ApiError && (error.status === 404 || error.status === 409)) {
       selected.value = null
@@ -93,17 +102,41 @@ async function confirmDelete() {
 
 let stompClient: Client | null = null
 
-async function loadMaterials() {
-  if (isLoading.value) return
-  isLoading.value = true
+async function loadMaterials(append = false) {
+  if (isLoading.value || loadingMore.value) return
+  if (append && (errorMessage.value || page.value + 1 >= totalPages.value)) return
+
+  isLoading.value = !append
+  loadingMore.value = append
   errorMessage.value = null
+  moreError.value = null
 
   try {
-    materials.value = await request<MaterialDetails[]>('/rest-api/author/materials')
+    const lastPage = append ? page.value + 1 : page.value
+    const items = new Map<number, MaterialDetails>()
+    if (append) materials.value.forEach(item => items.set(item.id, item))
+
+    let data: PageResponse<MaterialDetails>
+    let index = append ? lastPage : 0
+    do {
+      data = await request<PageResponse<MaterialDetails>>('/rest-api/author/materials', {
+        params: { page: index, size: PAGE_SIZE },
+      })
+      data.items.forEach(item => items.set(item.id, item))
+      index++
+    } while (index <= lastPage && index < data.totalPages)
+
+    materials.value = [...items.values()]
+    totalElements.value = data.totalElements
+    totalPages.value = data.totalPages
+    page.value = Math.max(0, Math.min(data.page, data.totalPages - 1))
   } catch (error) {
-    errorMessage.value = error instanceof Error ? error.message : 'Не удалось загрузить материалы'
+    const message = error instanceof Error ? error.message : 'Не удалось загрузить записи.'
+    if (append) moreError.value = message
+    else errorMessage.value = message
   } finally {
     isLoading.value = false
+    loadingMore.value = false
   }
 }
 
@@ -150,7 +183,7 @@ onUnmounted(() => {
       <AlertTitle>Не удалось загрузить записи</AlertTitle>
       <AlertDescription class="flex justify-between items-center gap-3">
         <span>{{ errorMessage }}</span>
-        <Button size="sm" variant="outline" class="shrink-0 cursor-pointer" @click="loadMaterials">
+        <Button size="sm" variant="outline" class="shrink-0 cursor-pointer" @click="loadMaterials()">
           Повторить
         </Button>
       </AlertDescription>
@@ -160,15 +193,15 @@ onUnmounted(() => {
 
     <div class="flex flex-wrap items-center justify-between gap-3">
       <span class="text-lg font-semibold tracking-tight">
-        Загруженные записи ({{ materials.length }})
+        Загруженные записи ({{ totalElements }})
       </span>
       <div class="flex gap-2">
         <Button
             variant="outline"
             size="sm"
             class="cursor-pointer"
-            :disabled="isLoading || deleting"
-            @click="loadMaterials"
+            :disabled="isLoading || loadingMore || deleting"
+            @click="loadMaterials()"
         >
           <RotateCw class="size-3.5 mr-1.5" :class="{ 'animate-spin': isLoading }" />
           Обновить
@@ -323,7 +356,7 @@ onUnmounted(() => {
                     type="button" variant="ghost" size="icon"
                     class="size-8 rounded-full text-muted-foreground hover:text-foreground cursor-pointer"
                     :aria-label="`Действия с записью «${item.title}»`"
-                    :disabled="isLoading || deleting"
+                    :disabled="isLoading || loadingMore || deleting"
                 >
                   <EllipsisVertical class="size-4" />
                 </Button>
@@ -355,6 +388,21 @@ onUnmounted(() => {
           </div>
         </CardContent>
       </Card>
+    </div>
+
+    <p v-if="moreError" role="alert" class="text-center text-sm text-destructive">
+      {{ moreError }}
+    </p>
+    <div v-if="!errorMessage && page + 1 < totalPages" class="flex justify-center">
+      <Button
+          variant="outline"
+          class="rounded-full cursor-pointer"
+          :disabled="isLoading || loadingMore || deleting"
+          @click="loadMaterials(true)"
+      >
+        <Loader2 v-if="loadingMore" class="size-4 animate-spin" />
+        {{ loadingMore ? 'Загрузка…' : moreError ? 'Повторить' : 'Показать ещё' }}
+      </Button>
     </div>
 
     <AlertDialog :open="selected !== null" @update:open="onDialogChange">
