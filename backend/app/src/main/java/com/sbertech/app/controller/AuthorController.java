@@ -20,7 +20,7 @@ import java.util.List;
 public class AuthorController {
     private MaterialService materialService;
 
-    //добавление материала
+    // Добавление материала
     @PostMapping(value = "/new-material", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public ResponseEntity<MaterialDetailsDto> addMaterial(
             @RequestPart("file") MultipartFile file,
@@ -29,9 +29,10 @@ public class AuthorController {
             @RequestParam(value = "description", required = false) String description,
             @RequestParam(value = "type", defaultValue = "PODCAST") ContentType type,
             @RequestParam("categoryId") Long categoryId,
+            @RequestParam(value = "tags", required = false) List<String> tags,
             Authentication authentication) {
         return ResponseEntity.status(HttpStatus.CREATED).body(materialService.addMaterial(
-                file, cover, title, description, type, categoryId, authentication));
+                file, cover, title, description, type, categoryId, tags, authentication));
     }
 
     @GetMapping("/materials")
@@ -51,16 +52,34 @@ public class AuthorController {
         return ResponseEntity.ok(materialService.replaceCover(id, file, authentication));
     }
 
-    //изменение материала
-    @PostMapping("/edit/{id}")
-    public ResponseEntity<MaterialDto> editMaterial(@PathVariable Long id) {
-        return ResponseEntity.ok(materialService.editMaterial(id));
+    // Изменение материала
+    @PostMapping(
+            value = "/edit/{id}",
+            consumes = MediaType.MULTIPART_FORM_DATA_VALUE
+    )
+    public ResponseEntity<MaterialDetailsDto> editMaterial(
+            @PathVariable Long id,
+            @RequestPart(value = "file", required = false) MultipartFile file,
+            @RequestPart(value = "cover", required = false) MultipartFile cover,
+            @RequestParam("title") String title,
+            @RequestParam(value = "description", required = false) String description,
+            @RequestParam("type") ContentType type,
+            @RequestParam("categoryId") Long categoryId,
+            @RequestParam(value = "tags", required = false) List<String> tags,
+            Authentication authentication) {
+
+        return ResponseEntity.ok(materialService.editMaterial(
+                id, file, cover, title, description, type,
+                categoryId, tags, authentication));
     }
 
-    //удаление материала
+    // Удаление материала
     @DeleteMapping("/delete/{id}")
-    public ResponseEntity<Void> deleteMaterial(@PathVariable Long id) {
-        materialService.deleteMaterial(id);
+    public ResponseEntity<Void> deleteMaterial(
+            @PathVariable Long id,
+            Authentication authentication) {
+
+        materialService.deleteMaterial(id, authentication);
         return ResponseEntity.noContent().build();
     }
 
