@@ -4,6 +4,7 @@ import com.sbertech.core.dto.MaterialDto;
 import com.sbertech.core.dto.MaterialDetailsDto;
 import com.sbertech.app.entity.ContentType;
 import com.sbertech.app.service.MaterialService;
+import com.sbertech.core.dto.PageResponse;
 import lombok.AllArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -35,9 +36,20 @@ public class AuthorController {
                 file, cover, title, description, type, categoryId, tags, authentication));
     }
 
-    @GetMapping("/materials")
+    @GetMapping(value = "/materials", params = {"!page", "!size"})
     public ResponseEntity<List<MaterialDetailsDto>> getOwnMaterials(Authentication authentication) {
         return ResponseEntity.ok(materialService.getOwnMaterials(authentication));
+    }
+
+    @GetMapping("/materials")
+    public ResponseEntity<PageResponse<MaterialDetailsDto>> getOwnMaterials(
+            Authentication authentication,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "10") int size) {
+
+        return ResponseEntity.ok(
+                materialService.getOwnMaterials(authentication, page, size)
+        );
     }
 
     @GetMapping("/materials/{id}")

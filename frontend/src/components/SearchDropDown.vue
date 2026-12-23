@@ -38,6 +38,7 @@ import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { ScrollArea } from '@/components/ui/scroll-area'
+import { useRouter } from 'vue-router'
 
 const {
   query,
@@ -79,6 +80,8 @@ const popoverOpen = computed({
   },
 })
 
+const router = useRouter()
+
 function handleClear() {
   clearSearch()
   isFocused.value = false
@@ -94,6 +97,24 @@ function handleInteractOutside(event: Event) {
 function handleSelectItem(item: SearchItem) {
   if (item.type === 'TITLE') {
     playPauseAudio(item.id)
+    return
+  }
+
+  if (item.type === 'GENRE') {
+    router.push({
+      name: 'home',
+      query: { category: item.id },
+    })
+    handleClear()
+    return
+  }
+
+  if (item.type === 'TAG') {
+    router.push({
+      name: 'home',
+      query: { tag: item.name },
+    })
+    handleClear()
     return
   }
 

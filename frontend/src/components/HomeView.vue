@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
-import { RouterLink } from 'vue-router'
+import { RouterLink, useRoute, useRouter } from 'vue-router'
 import {
   AlertCircle,
   Inbox,
+  X,
   ChevronRight,
   ArrowLeft,
   Mic,
@@ -15,7 +16,7 @@ import { authService } from '../composables/authService'
 import { playlistService } from '../composables/playlistService'
 import { historyService } from '../composables/historyService'
 import { request } from '../composables/api'
-import type { ListeningHistoryItem, Material, MaterialType } from '../types/material'
+import type { ListeningHistoryItem, Material, MaterialType, PageResponse } from '../types/material'
 
 import ContinueListeningCard from './cards/ContinueListeningCard.vue'
 import MaterialCard from './cards/MaterialCard.vue'
@@ -37,25 +38,49 @@ const { isAuthenticated } = authService()
 const { playlists, loadPlaylists } = playlistService()
 const { history, loadHistory } = historyService()
 
-const materials = ref<Material[]>([])
-const loading = ref(false)
-const errorMessage = ref<string | null>(null)
-const selectedType = ref<TypeFilter>('ALL')
-const selectedCategory = ref<string>('ALL')
+interface CategorySection {
+  id: number
+  name: string
+  count: number
+  items: Material[]
+}
 
-const typeCounts = computed(() => {
-  let podcasts = 0
-  let audiobooks = 0
-  for (const item of materials.value) {
-    if (item.type === 'AUDIOBOOK') audiobooks += 1
-    else podcasts += 1
-  }
-  return {
-    ALL: materials.value.length,
-    PODCAST: podcasts,
-    AUDIOBOOK: audiobooks,
-  }
+interface CatalogStats {
+  total: number
+  podcasts: number
+  audiobooks: number
+  categories: Omit<CategorySection, 'items'>[]
+}
+
+const route = useRoute()
+const router = useRouter()
+
+const materials = ref<Material[]>([])
+const categorySections = ref<CategorySection[]>([])
+const loading = ref(false)
+const loadingMore = ref(false)
+const errorMessage = ref<string | null>(null)
+const moreError = ref<string | null>(null)
+const page = ref(0)
+const totalPages = ref(0)
+const totalElements = ref(0)
+const typeCounts = ref({ ALL: 0, PODCAST: 0, AUDIOBOOK: 0 })
+
+const selectedType = computed<TypeFilter>({
+  get() {
+    const type = route.query.type
+    return type === 'PODCAST' || type === 'AUDIOBOOK' ? type : 'ALL'
+  },
+  set(type) {
+    router.push({ query: { ...route.query, type: type === 'ALL' ? undefined : type } })
+  },
 })
+
+const selectedCategory = computed(() => Number(route.query.category) || undefined)
+const selectedTag = computed(() => typeof route.query.tag === 'string' ? route.query.tag.trim() : '')
+const showOverview = computed(() =>
+    !selectedCategory.value && !selectedTag.value && route.query.view !== 'latest'
+)
 
 const typeOptions = computed<{ value: TypeFilter; label: string; count: number }[]>(() => [
   { value: 'ALL', label: 'Все', count: typeCounts.value.ALL },
@@ -63,42 +88,10 @@ const typeOptions = computed<{ value: TypeFilter; label: string; count: number }
   { value: 'AUDIOBOOK', label: 'Аудиокниги', count: typeCounts.value.AUDIOBOOK },
 ])
 
-const typeFilteredMaterials = computed(() => {
-  if (selectedType.value === 'ALL') return materials.value
-  return materials.value.filter((item) => item.type === selectedType.value)
-})
-
-const latestMaterials = computed(() =>
-    [...typeFilteredMaterials.value].sort((a, b) => b.id - a.id),
-)
-
-const recentPreview = computed(() => latestMaterials.value.slice(0, 6))
-
-const categorySections = computed(() => {
-  const map = new Map<string, Material[]>()
-
-  for (const item of latestMaterials.value) {
-    const key = item.categoryName?.trim() || 'Без жанра'
-    if (!map.has(key)) {
-      map.set(key, [])
-    }
-    map.get(key)!.push(item)
-  }
-
-  return Array.from(map.entries())
-      .map(([name, items]) => ({ name, items }))
-      .sort((a, b) => b.items.length - a.items.length || a.name.localeCompare(b.name, 'ru'))
-})
-
-const filteredTitle = computed(() =>
-    selectedCategory.value === 'LATEST' ? 'Новинки' : selectedCategory.value,
-)
-
-const filteredMaterials = computed(() => {
-  if (selectedCategory.value === 'ALL' || selectedCategory.value === 'LATEST') {
-    return latestMaterials.value
-  }
-  return categorySections.value.find((section) => section.name === selectedCategory.value)?.items ?? []
+const filteredTitle = computed(() => {
+  if (selectedTag.value) return 'Тег «' + selectedTag.value + '»'
+  if (!selectedCategory.value) return 'Новинки'
+  return categorySections.value.find(section => section.id === selectedCategory.value)?.name || 'Материалы жанра'
 })
 
 const continueListening = computed<ListeningHistoryItem[]>(() => {
@@ -125,41 +118,87 @@ const continueListening = computed<ListeningHistoryItem[]>(() => {
 })
 
 const emptyTypeLabel = computed(() => {
+  if (selectedCategory.value || selectedTag.value) return 'По этим фильтрам ничего не найдено'
   if (selectedType.value === 'PODCAST') return 'Подкастов пока нет'
   if (selectedType.value === 'AUDIOBOOK') return 'Аудиокниг пока нет'
   return 'Каталог пока пуст'
 })
 
-async function loadMaterials() {
-  loading.value = true
+let latestRequestId = 0
+
+async function loadMaterials(append = false) {
+  if (append && (loading.value || loadingMore.value || page.value + 1 >= totalPages.value)) return
+
+  const requestId = ++latestRequestId
+  const type = selectedType.value === 'ALL' ? undefined : selectedType.value
+  const overview = showOverview.value
+
+  loading.value = !append
+  loadingMore.value = append
   errorMessage.value = null
+  moreError.value = null
+
   try {
-    materials.value = await request<Material[]>('/rest-api/public/materials')
-    syncSelectedCategory()
+    const url = '/rest-api/public/materials/filter'
+    const data = await request<PageResponse<Material>>(url, {
+      params: {
+        categoryId: selectedCategory.value,
+        tag: selectedTag.value || undefined,
+        type,
+        page: append ? page.value + 1 : 0,
+        size: overview ? 6 : 20,
+      },
+    })
+
+    if (requestId !== latestRequestId) return
+
+    if (!append) {
+      const stats = await request<CatalogStats>('/rest-api/public/catalog/stats', { params: { type } })
+      if (requestId !== latestRequestId) return
+
+      typeCounts.value = { ALL: stats.total, PODCAST: stats.podcasts, AUDIOBOOK: stats.audiobooks }
+      categorySections.value = stats.categories.map(category => ({ ...category, items: [] }))
+
+      if (overview) {
+        await Promise.all(categorySections.value.map(async section => {
+          const result = await request<PageResponse<Material>>(url, {
+            params: { categoryId: section.id, type, page: 0, size: 10 },
+          })
+          section.items = result.items
+        }))
+      }
+    }
+
+    if (requestId !== latestRequestId) return
+    materials.value = append ? [...materials.value, ...data.items] : data.items
+    page.value = data.page
+    totalPages.value = data.totalPages
+    totalElements.value = data.totalElements
   } catch (error) {
-    errorMessage.value = error instanceof Error ? error.message : 'Не удалось загрузить материалы'
+    if (requestId !== latestRequestId) return
+    const message = error instanceof Error ? error.message : 'Не удалось загрузить материалы'
+    if (append) moreError.value = message
+    else errorMessage.value = message
   } finally {
-    loading.value = false
+    if (requestId === latestRequestId) {
+      loading.value = false
+      loadingMore.value = false
+    }
   }
 }
 
-function syncSelectedCategory() {
-  if (
-      selectedCategory.value !== 'ALL' &&
-      selectedCategory.value !== 'LATEST' &&
-      !categorySections.value.some((section) => section.name === selectedCategory.value)
-  ) {
-    selectedCategory.value = 'ALL'
-  }
+function selectCategory(id?: number) {
+  router.push({ query: { ...route.query, category: id?.toString(), view: undefined } })
 }
 
-function selectCategory(name: string) {
-  selectedCategory.value = name
+function resetFilters() {
+  router.push({ name: 'home' })
+}
+
+watch([selectedCategory, selectedType, selectedTag, () => route.query.view], () => {
+  if (route.name !== 'home') return
   window.scrollTo({ top: 0, behavior: 'smooth' })
-}
-
-watch(selectedType, () => {
-  syncSelectedCategory()
+  loadMaterials()
 })
 
 watch(
@@ -205,7 +244,7 @@ onMounted(() => {
                 <BookOpen v-else-if="tab.value === 'AUDIOBOOK'" class="size-3.5 shrink-0" />
                 <span>{{ tab.label }}</span>
                 <span
-                    v-if="!loading && !errorMessage"
+                    v-if="!loading && !errorMessage && !selectedTag"
                     class="text-[11px] tabular-nums opacity-70"
                 >
                   {{ tab.count }}
@@ -216,6 +255,19 @@ onMounted(() => {
         </div>
       </div>
 
+      <div v-if="selectedTag" class="flex items-center gap-2">
+        <Button
+            variant="secondary"
+            size="sm"
+            class="max-w-full rounded-full cursor-pointer"
+            aria-label="Снять фильтр по тегу"
+            @click="router.push({ query: { ...route.query, tag: undefined } })"
+        >
+          <span class="truncate">Тег · {{ selectedTag }}</span>
+          <X class="size-3.5" />
+        </Button>
+      </div>
+
       <div
           v-if="!loading && !errorMessage && categorySections.length > 0"
           class="flex items-center gap-2 overflow-x-auto pb-1 -mx-4 px-4 sm:mx-0 sm:px-0 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
@@ -223,10 +275,10 @@ onMounted(() => {
         <button
             type="button"
             class="shrink-0 h-9 px-4 rounded-full text-sm font-medium transition-all cursor-pointer"
-            :class="selectedCategory === 'ALL'
+            :class="!selectedCategory
             ? 'bg-primary text-primary-foreground shadow-sm shadow-primary/25'
             : 'bg-card border border-zinc-200/80 dark:border-white/10 text-muted-foreground hover:text-foreground hover:border-primary/40'"
-            @click="selectCategory('ALL')"
+            @click="selectCategory()"
         >
           Все жанры
         </button>
@@ -236,17 +288,17 @@ onMounted(() => {
             :key="section.name"
             type="button"
             class="shrink-0 h-9 px-4 rounded-full text-sm font-medium transition-all cursor-pointer inline-flex items-center gap-1.5"
-            :class="selectedCategory === section.name
+            :class="selectedCategory === section.id
             ? 'bg-primary text-primary-foreground shadow-sm shadow-primary/25'
             : 'bg-card border border-zinc-200/80 dark:border-white/10 text-muted-foreground hover:text-foreground hover:border-primary/40'"
-            @click="selectCategory(section.name)"
+            @click="selectCategory(section.id)"
         >
           <span>{{ section.name }}</span>
           <span
-              class="text-xs tabular-nums"
-              :class="selectedCategory === section.name ? 'text-primary-foreground/80' : 'text-muted-foreground/70'"
+              v-if="!selectedTag" class="text-xs tabular-nums"
+              :class="selectedCategory === section.id ? 'text-primary-foreground/80' : 'text-muted-foreground/70'"
           >
-            {{ section.items.length }}
+            {{ section.count }}
           </span>
         </button>
       </div>
@@ -265,7 +317,7 @@ onMounted(() => {
           variant="outline"
           size="sm"
           class="border-destructive/40 hover:bg-destructive/10 shrink-0 cursor-pointer"
-          @click="loadMaterials"
+          @click="loadMaterials()"
       >
         Повторить
       </Button>
@@ -309,7 +361,7 @@ onMounted(() => {
     </div>
 
     <div
-        v-else-if="!typeFilteredMaterials.length"
+        v-else-if="!materials.length"
         class="flex flex-col items-center justify-center rounded-2xl border border-dashed border-zinc-300 dark:border-white/15 bg-card p-12 text-center"
     >
       <div class="size-12 rounded-full bg-muted flex items-center justify-center mb-3">
@@ -318,23 +370,23 @@ onMounted(() => {
       <h3 class="text-base font-semibold">{{ emptyTypeLabel }}</h3>
       <p class="text-sm text-muted-foreground mt-1">
         {{
-          selectedType === 'ALL'
+          showOverview && selectedType === 'ALL'
               ? 'Опубликованные записи появятся здесь после модерации.'
-              : 'Попробуйте переключиться на другой формат.'
+              : 'Попробуйте изменить фильтры.'
         }}
       </p>
       <Button
-          v-if="selectedType !== 'ALL' && materials.length > 0"
+          v-if="!showOverview || selectedType !== 'ALL'"
           variant="outline"
           size="sm"
           class="mt-4 cursor-pointer"
-          @click="selectedType = 'ALL'"
+          @click="resetFilters()"
       >
         Показать всё
       </Button>
     </div>
 
-    <template v-else-if="selectedCategory === 'ALL'">
+    <template v-else-if="showOverview">
       <section v-if="continueListening.length > 0" class="space-y-4">
         <div class="flex items-end justify-between gap-4">
           <div class="flex items-center gap-2.5">
@@ -376,11 +428,11 @@ onMounted(() => {
           </div>
 
           <Button
-              v-if="latestMaterials.length > 6"
+              v-if="totalElements > 6"
               variant="ghost"
               size="sm"
               class="h-8 gap-1 text-muted-foreground hover:text-foreground cursor-pointer shrink-0"
-              @click="selectCategory('LATEST')"
+              @click="router.push({ query: { ...route.query, view: 'latest' } })"
           >
             <span>Все</span>
             <ChevronRight class="size-4" />
@@ -389,7 +441,7 @@ onMounted(() => {
 
         <div class="grid grid-cols-1 md:grid-cols-2 gap-3 sm:gap-4">
           <MaterialRow
-              v-for="item in recentPreview"
+              v-for="item in materials"
               :key="`latest-${item.id}`"
               :item="item"
           />
@@ -407,7 +459,7 @@ onMounted(() => {
                 {{ section.name }}
               </h2>
               <span class="text-xs text-muted-foreground tabular-nums shrink-0">
-                {{ section.items.length }}
+                {{ section.count }}
               </span>
             </div>
 
@@ -416,7 +468,7 @@ onMounted(() => {
                   variant="ghost"
                   size="sm"
                   class="h-8 gap-1 text-muted-foreground hover:text-foreground cursor-pointer"
-                  @click="selectCategory(section.name)"
+                  @click="selectCategory(section.id)"
               >
                 <span>Все</span>
                 <ChevronRight class="size-4" />
@@ -461,7 +513,7 @@ onMounted(() => {
               size="icon"
               class="size-8 rounded-full shrink-0 bg-card border-zinc-200/80 dark:border-white/10 cursor-pointer"
               title="Назад ко всем разделам"
-              @click="selectCategory('ALL')"
+              @click="resetFilters()"
           >
             <ArrowLeft class="size-4" />
           </Button>
@@ -470,7 +522,7 @@ onMounted(() => {
               {{ filteredTitle }}
             </h2>
             <span class="text-xs text-muted-foreground tabular-nums shrink-0">
-              {{ filteredMaterials.length }}
+              {{ totalElements }}
             </span>
           </div>
         </div>
@@ -478,11 +530,26 @@ onMounted(() => {
 
       <div class="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-3.5 sm:gap-5">
         <MaterialCard
-            v-for="item in filteredMaterials"
+            v-for="item in materials"
             :key="item.id"
             :item="item"
-            :show-category="selectedCategory === 'LATEST'"
+            :show-category="!selectedCategory"
         />
+      </div>
+
+      <p v-if="moreError" role="alert" class="text-center text-sm text-destructive">
+        {{ moreError }}
+      </p>
+
+      <div v-if="page + 1 < totalPages" class="flex justify-center">
+        <Button
+            variant="outline"
+            class="rounded-full cursor-pointer"
+            :disabled="loadingMore"
+            @click="loadMaterials(true)"
+        >
+          {{ loadingMore ? 'Загрузка…' : moreError ? 'Повторить' : 'Показать ещё' }}
+        </Button>
       </div>
     </section>
   </div>

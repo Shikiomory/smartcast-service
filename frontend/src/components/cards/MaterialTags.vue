@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { Badge } from '@/components/ui/badge'
+import { RouterLink } from 'vue-router'
 
 const props = withDefaults(defineProps<{
   tags?: string[]
@@ -28,16 +29,22 @@ const hiddenCount = computed(() =>
       v-if="tags.length"
       class="flex flex-wrap items-center gap-1.5"
   >
-    <Badge
+    <RouterLink
         v-for="tag in visibleTags"
         :key="tag"
-        variant="secondary"
-        class="max-w-full rounded-md px-2 py-0.5 text-[11px] font-normal"
+        :to="{ name: 'home', query: { tag } }"
+        class="inline-flex min-w-0 max-w-full"
+        @click.stop
     >
-      <span class="truncate" :title="tag">
-        {{ tag }}
-      </span>
-    </Badge>
+      <Badge
+          variant="secondary"
+          class="max-w-full rounded-md px-2 py-0.5 text-[11px] font-normal cursor-pointer hover:bg-primary/10 hover:text-primary transition-colors"
+      >
+        <span class="truncate" :title="tag">
+          {{ tag }}
+        </span>
+      </Badge>
+    </RouterLink>
 
     <button
         v-if="hiddenCount > 0"

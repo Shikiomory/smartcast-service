@@ -16,7 +16,7 @@ import {
 
 import { audioService } from '../composables/audioService'
 import { request, ApiError } from '../composables/api'
-import { formatStatus, type Material, type ModerationAction } from '../types/material'
+import { formatStatus, type Material, type PageResponse, type ModerationAction } from '../types/material'
 import MaterialTags from './cards/MaterialTags.vue'
 
 import { Card, CardContent, CardTitle, CardDescription } from '@/components/ui/card'
@@ -27,6 +27,13 @@ import { Alert, AlertTitle, AlertDescription } from '@/components/ui/alert'
 type QueueAction = Exclude<ModerationAction, 'unpublish'>
 
 const { playPauseAudio, currentAudioId, isPlaying, loading: audioLoading, formatTime } = audioService()
+
+const PAGE_SIZE = 20
+const page = ref(0)
+const totalPages = ref(0)
+const totalElements = ref(0)
+const loadingMore = ref(false)
+const moreError = ref<string | null>(null)
 
 const materials = ref<Material[]>([])
 const loading = ref(false)
@@ -43,30 +50,58 @@ function hasDetails(item: Material) {
   return Boolean(item.description || item.tags?.length)
 }
 
-async function loadQueue() {
-  loading.value = true
+async function loadQueue(append = false) {
+  if (loading.value || loadingMore.value) return
+  if (append && (errorMessage.value || page.value + 1 >= totalPages.value)) return
+
+  loading.value = !append
+  loadingMore.value = append
   errorMessage.value = null
-  conflictMessage.value = null
+  moreError.value = null
 
   try {
-    materials.value = await request<Material[]>('/rest-api/moderator/materials')
-    if (expandedId.value !== null && !materials.value.some((m) => m.id === expandedId.value)) {
+    // После изменения списка границы страниц сдвигаются. Обновляем уже открытые страницы.
+    const lastPage = append ? page.value + 1 : page.value
+    const items = new Map<number, Material>()
+    if (append) materials.value.forEach(item => items.set(item.id, item))
+
+    let data: PageResponse<Material>
+    let index = append ? lastPage : 0
+    do {
+      data = await request<PageResponse<Material>>('/rest-api/moderator/materials', {
+        params: { page: index, size: PAGE_SIZE },
+      })
+      data.items.forEach(item => items.set(item.id, item))
+      index++
+    } while (index <= lastPage && index < data.totalPages)
+
+    materials.value = [...items.values()]
+    totalElements.value = data.totalElements
+    totalPages.value = data.totalPages
+    page.value = Math.max(0, Math.min(data.page, data.totalPages - 1))
+    if (expandedId.value !== null && !materials.value.some(m => m.id === expandedId.value)) {
       expandedId.value = null
     }
   } catch (error) {
-    errorMessage.value = error instanceof Error ? error.message : 'Не удалось загрузить очередь.'
+    const message = error instanceof Error ? error.message : 'Не удалось загрузить записи.'
+    if (append) moreError.value = message
+    else errorMessage.value = message
   } finally {
     loading.value = false
+    loadingMore.value = false
   }
 }
 
 async function handleAction(id: number, action: QueueAction) {
+  if (loading.value || loadingMore.value || actionLoadingId.value !== null) return
   actionLoadingId.value = id
   errorMessage.value = null
   conflictMessage.value = null
 
   try {
     await request(`/rest-api/moderator/${action}/${id}`, { method: 'POST' })
+    materials.value = materials.value.filter(item => item.id !== id)
+    totalElements.value = Math.max(0, totalElements.value - 1)
     await loadQueue()
   } catch (error) {
     errorMessage.value = error instanceof Error ? error.message : 'Ошибка при обработке.'
@@ -93,7 +128,7 @@ onMounted(() => {
           <span>Модерация</span>
         </div>
         <p class="text-sm text-muted-foreground mt-0.5">
-          В очереди: <span class="font-medium text-foreground">{{ materials.length }}</span>
+          В очереди: <span class="font-medium text-foreground">{{ totalElements }}</span>
         </p>
       </div>
 
@@ -101,30 +136,36 @@ onMounted(() => {
           variant="outline"
           size="sm"
           class="gap-2 cursor-pointer"
-          :disabled="loading"
-          @click="loadQueue"
+          :disabled="loading || loadingMore || actionLoadingId !== null"
+          @click="conflictMessage = null; loadQueue()"
       >
         <RotateCw class="size-3.5" :class="{ 'animate-spin': loading }" />
         <span>Обновить</span>
       </Button>
     </div>
 
+    <Alert v-if="conflictMessage">
+      <AlertCircle class="size-4" />
+      <AlertTitle>Конфликт состояния</AlertTitle>
+      <AlertDescription>{{ conflictMessage }}</AlertDescription>
+    </Alert>
+
     <Alert v-if="errorMessage" variant="destructive">
       <AlertCircle class="size-4" />
-      <AlertTitle>{{ conflictMessage ? 'Конфликт состояния' : 'Внимание' }}</AlertTitle>
+      <AlertTitle>Внимание</AlertTitle>
       <AlertDescription class="flex items-center justify-between gap-4">
         <span>{{ errorMessage }}</span>
-        <Button variant="outline" size="sm" class="border-destructive/40 shrink-0 cursor-pointer" @click="loadQueue">
+        <Button variant="outline" size="sm" class="border-destructive/40 shrink-0 cursor-pointer" @click="conflictMessage = null; loadQueue()">
           Обновить список
         </Button>
       </AlertDescription>
     </Alert>
 
-    <div v-else-if="loading" class="space-y-3">
+    <div v-if="loading && materials.length === 0" class="space-y-3">
       <div v-for="i in 3" :key="i" class="h-24 rounded-lg bg-muted/60 animate-pulse border" />
     </div>
 
-    <Card v-else-if="materials.length === 0" class="py-0 gap-0 border-dashed">
+    <Card v-else-if="!errorMessage && materials.length === 0" class="py-0 gap-0 border-dashed">
       <CardContent class="flex flex-col items-center justify-center p-8 sm:p-12 text-center space-y-3">
         <Inbox class="size-10 text-muted-foreground stroke-1" />
         <div class="space-y-1">
@@ -222,7 +263,7 @@ onMounted(() => {
                 variant="outline"
                 size="sm"
                 class="gap-1.5 text-destructive hover:bg-destructive/10 hover:text-destructive cursor-pointer"
-                :disabled="actionLoadingId === item.id"
+                :disabled="loading || loadingMore || actionLoadingId !== null"
                 @click.stop="handleAction(item.id, 'disapprove')"
             >
               <Loader2 v-if="actionLoadingId === item.id" class="size-4 animate-spin" />
@@ -233,7 +274,7 @@ onMounted(() => {
             <Button
                 size="sm"
                 class="gap-1.5 cursor-pointer"
-                :disabled="actionLoadingId === item.id"
+                :disabled="loading || loadingMore || actionLoadingId !== null"
                 @click.stop="handleAction(item.id, 'approve')"
             >
               <Loader2 v-if="actionLoadingId === item.id" class="size-4 animate-spin" />
@@ -267,5 +308,20 @@ onMounted(() => {
         </div>
       </Card>
     </div>
+    <p v-if="moreError" role="alert" class="text-center text-sm text-destructive">
+      {{ moreError }}
+    </p>
+    <div v-if="!errorMessage && page + 1 < totalPages" class="flex justify-center">
+      <Button
+          variant="outline"
+          class="rounded-full cursor-pointer"
+          :disabled="loading || loadingMore || actionLoadingId !== null"
+          @click="loadQueue(true)"
+      >
+        <Loader2 v-if="loadingMore" class="size-4 animate-spin" />
+        {{ loadingMore ? 'Загрузка…' : moreError ? 'Повторить' : 'Показать ещё' }}
+      </Button>
+    </div>
+
   </div>
 </template>

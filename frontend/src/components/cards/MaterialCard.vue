@@ -141,12 +141,18 @@ function handleCardClick() {
         </DropdownMenu>
       </div>
 
-      <Badge
+      <RouterLink
           v-if="showCategory && item.categoryName"
-          class="absolute top-2.5 right-2.5 z-10 max-w-[calc(100%-3.5rem)] truncate rounded-full border-0 bg-black/60 text-white backdrop-blur-sm text-[11px] font-medium px-2.5 py-0.5 pointer-events-none"
+          :to="{ name: 'home', query: { category: item.categoryId } }"
+          class="absolute top-2.5 right-2.5 z-10 max-w-[calc(100%-3.5rem)]"
+          @click.stop
       >
-        {{ item.categoryName }}
-      </Badge>
+        <Badge
+            class="max-w-full rounded-full border-0 bg-black/60 text-white backdrop-blur-sm text-[11px] font-medium px-2.5 py-0.5 cursor-pointer hover:bg-primary transition-colors"
+        >
+          <span class="truncate">{{ item.categoryName }}</span>
+        </Badge>
+      </RouterLink>
 
       <div
           class="absolute bottom-3 right-3 z-10 size-11 rounded-full bg-primary text-primary-foreground shadow-lg shadow-primary/30 flex items-center justify-center transition-all duration-200"
