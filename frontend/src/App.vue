@@ -25,8 +25,8 @@ import { historyService } from "./composables/historyService"
 import NowPlayingOverlay from "./components/NowPlayingOverlay.vue"
 import SearchDropdown from "./components/SearchDropDown.vue"
 
-import logoLight from "./assets/logo-light.jpg"
-import logoDark from "./assets/logo-dark.jpg"
+import logoLight from "./assets/logo-light.svg"
+import logoDark from "./assets/logo-dark.svg"
 
 import { Slider } from "@/components/ui/slider"
 import { Button } from "@/components/ui/button"

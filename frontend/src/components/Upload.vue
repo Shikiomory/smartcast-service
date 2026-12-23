@@ -395,13 +395,16 @@ onUnmounted(() => {
     </CardContent>
     <CardContent v-else :inert="isSubmitting" class="space-y-6">
       <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        <!-- Левая колонка: Обложка и аудиофайл -->
         <div class="lg:col-span-4 space-y-5">
           <Field>
             <FieldLabel>Обложка</FieldLabel>
 
             <label v-if="current?.coverUrl && !coverFile"
                    class="relative block aspect-square overflow-hidden rounded-xl bg-muted cursor-pointer focus-within:ring-2 focus-within:ring-ring">
+              <img
+                  :src="current.coverUrl" alt="" aria-hidden="true"
+                  class="absolute inset-0 size-full object-cover scale-150 blur-xl saturate-150 opacity-75 dark:opacity-55 pointer-events-none select-none"
+              />
               <img :src="current.coverUrl" alt="Текущая обложка" class="size-full object-cover" />
               <span class="absolute bottom-3 left-3 rounded-full bg-background/90 px-3 py-1.5 text-sm font-medium">
                 Заменить обложку
