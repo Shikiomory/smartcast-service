@@ -6,6 +6,9 @@ import {
   AlertCircle,
   BookOpen,
   Clock,
+  EllipsisVertical,
+  Pencil,
+  Trash2,
   FileAudio,
   Loader2,
   Mic,
@@ -16,11 +19,19 @@ import {
 } from '@lucide/vue'
 
 import { audioService } from '../../composables/audioService'
-import { request } from '../../composables/api'
-import { type MaterialDetails, formatStatus } from '../../types/material'
+import { request, ApiError } from '../../composables/api'
+import { type MaterialDetails, formatStatus, canEditMaterial, canDeleteMaterial } from '../../types/material'
 
-import EqualizerBars from '../EqualizerBars.vue'
 import MaterialTags from '../cards/MaterialTags.vue'
+import {
+  DropdownMenu, DropdownMenuContent, DropdownMenuItem,
+  DropdownMenuSeparator, DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
+import {
+  AlertDialog, AlertDialogContent, AlertDialogHeader, AlertDialogTitle,
+  AlertDialogDescription, AlertDialogFooter, AlertDialogCancel,
+} from '@/components/ui/alert-dialog'
+import EqualizerBars from '../EqualizerBars.vue'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -39,9 +50,51 @@ const materials = ref<MaterialDetails[]>([])
 const isLoading = ref(false)
 const errorMessage = ref<string | null>(null)
 
+const selected = ref<MaterialDetails | null>(null)
+const deleting = ref(false)
+const deleteError = ref('')
+const actionNotice = ref('')
+
+function askDelete(item: MaterialDetails) {
+  if (deleting.value || isLoading.value || !canDeleteMaterial(item.status)) return
+  actionNotice.value = ''
+  deleteError.value = ''
+  selected.value = item
+}
+
+function onDialogChange(open: boolean) {
+  if (!open && !deleting.value) selected.value = null
+}
+
+async function confirmDelete() {
+  const item = selected.value
+  if (!item || deleting.value || isLoading.value || !canDeleteMaterial(item.status)) return
+  deleting.value = true
+  deleteError.value = ''
+  try {
+    await request<void>(`/rest-api/author/delete/${item.id}`, { method: 'DELETE' })
+    materials.value = materials.value.filter(m => m.id !== item.id)
+    selected.value = null
+    actionNotice.value = `Запись «${item.title}» удалена.`
+  } catch (error) {
+    if (error instanceof ApiError && (error.status === 404 || error.status === 409)) {
+      selected.value = null
+      actionNotice.value = error.status === 404
+          ? 'Запись больше недоступна.'
+          : 'Статус записи изменился. Проверьте её перед повторным удалением.'
+      await loadMaterials()
+    } else {
+      deleteError.value = error instanceof Error ? error.message : 'Не удалось удалить запись.'
+    }
+  } finally {
+    deleting.value = false
+  }
+}
+
 let stompClient: Client | null = null
 
 async function loadMaterials() {
+  if (isLoading.value) return
   isLoading.value = true
   errorMessage.value = null
 
@@ -103,7 +156,9 @@ onUnmounted(() => {
       </AlertDescription>
     </Alert>
 
-    <div class="flex items-center justify-between gap-3">
+    <p v-if="actionNotice" role="status" class="text-sm text-muted-foreground break-words">{{ actionNotice }}</p>
+
+    <div class="flex flex-wrap items-center justify-between gap-3">
       <span class="text-lg font-semibold tracking-tight">
         Загруженные записи ({{ materials.length }})
       </span>
@@ -112,7 +167,7 @@ onUnmounted(() => {
             variant="outline"
             size="sm"
             class="cursor-pointer"
-            :disabled="isLoading"
+            :disabled="isLoading || deleting"
             @click="loadMaterials"
         >
           <RotateCw class="size-3.5 mr-1.5" :class="{ 'animate-spin': isLoading }" />
@@ -140,7 +195,7 @@ onUnmounted(() => {
       </Card>
     </div>
 
-    <Card v-else-if="!isLoading && materials.length === 0" class="py-0 gap-0 border-dashed">
+    <Card v-else-if="!errorMessage && !isLoading && materials.length === 0" class="py-0 gap-0 border-dashed">
       <CardContent class="flex flex-col items-center justify-center text-center p-8 sm:p-12 space-y-4">
         <Mic class="size-12 text-muted-foreground stroke-1" />
         <div class="space-y-1">
@@ -248,19 +303,89 @@ onUnmounted(() => {
             </div>
 
             <div class="flex items-center gap-2 shrink-0 flex-wrap sm:flex-nowrap">
-              <Badge v-if="item.categoryName" variant="secondary" class="hidden sm:inline-flex font-normal">
-                {{ item.categoryName }}
+              <Badge v-if="item.categoryName" variant="secondary" class="hidden sm:inline-flex font-normal max-w-44">
+                <span class="truncate">{{ item.categoryName }}</span>
               </Badge>
-              <Badge
-                  :variant="formatStatus(item.status).variant"
-                  :class="formatStatus(item.status).className"
-              >
+              <Badge :variant="formatStatus(item.status).variant" :class="formatStatus(item.status).className">
                 {{ formatStatus(item.status).label }}
               </Badge>
             </div>
           </div>
+
+          <div
+              v-if="canEditMaterial(item.status) || canDeleteMaterial(item.status)"
+              class="shrink-0"
+              @click.stop
+          >
+            <DropdownMenu>
+              <DropdownMenuTrigger as-child>
+                <Button
+                    type="button" variant="ghost" size="icon"
+                    class="size-8 rounded-full text-muted-foreground hover:text-foreground cursor-pointer"
+                    :aria-label="`Действия с записью «${item.title}»`"
+                    :disabled="isLoading || deleting"
+                >
+                  <EllipsisVertical class="size-4" />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent
+                  align="end" class="w-48"
+                  @close-auto-focus="selected && $event.preventDefault()"
+              >
+                <DropdownMenuItem v-if="canEditMaterial(item.status)" as-child>
+                  <RouterLink
+                      :to="{ name: 'upload', query: { edit: item.id } }"
+                      class="flex items-center gap-2 cursor-pointer"
+                  >
+                    <Pencil class="size-4" />
+                    Редактировать
+                  </RouterLink>
+                </DropdownMenuItem>
+                <DropdownMenuSeparator v-if="canEditMaterial(item.status) && canDeleteMaterial(item.status)" />
+                <DropdownMenuItem
+                    v-if="canDeleteMaterial(item.status)"
+                    class="gap-2 cursor-pointer text-destructive focus:text-destructive focus:bg-destructive/10"
+                    @select="askDelete(item)"
+                >
+                  <Trash2 class="size-4 text-destructive" />
+                  Удалить
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </div>
         </CardContent>
       </Card>
     </div>
+
+    <AlertDialog :open="selected !== null" @update:open="onDialogChange">
+      <AlertDialogContent class="sm:max-w-md" @escape-key-down="deleting && $event.preventDefault()">
+        <AlertDialogHeader>
+          <AlertDialogTitle>Удалить запись?</AlertDialogTitle>
+          <AlertDialogDescription class="break-words">
+            Запись <strong class="text-foreground font-medium">«{{ selected?.title }}»</strong>
+            исчезнет из ваших загрузок и публичного каталога.
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <Alert v-if="deleteError" variant="destructive">
+          <AlertCircle class="size-4" />
+          <AlertDescription>{{ deleteError }}</AlertDescription>
+        </Alert>
+        <p v-if="selected && !canDeleteMaterial(selected.status)" role="status" class="text-sm text-muted-foreground">
+          Статус изменился. Сейчас запись нельзя удалить.
+        </p>
+        <AlertDialogFooter>
+          <AlertDialogCancel :disabled="deleting" class="cursor-pointer">Отмена</AlertDialogCancel>
+          <Button
+              variant="destructive" type="button" class="gap-2 cursor-pointer"
+              :disabled="deleting || !selected || !canDeleteMaterial(selected.status)"
+              @click="confirmDelete"
+          >
+            <Loader2 v-if="deleting" class="size-4 animate-spin" />
+            <Trash2 v-else class="size-4" />
+            {{ deleting ? 'Удаление…' : 'Удалить' }}
+          </Button>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
   </div>
 </template>
