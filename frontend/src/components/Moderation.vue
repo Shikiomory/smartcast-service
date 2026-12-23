@@ -1,24 +1,47 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
-import {ShieldCheck, Check, X, RotateCw, AlertCircle, Inbox, FileAudio, Play, Pause, Loader2, Undo2,} from '@lucide/vue'
+import { onMounted, ref } from 'vue'
+import {
+  ShieldCheck,
+  Check,
+  X,
+  RotateCw,
+  AlertCircle,
+  Inbox,
+  FileAudio,
+  Play,
+  Pause,
+  Loader2,
+  ChevronDown,
+} from '@lucide/vue'
 
 import { audioService } from '../composables/audioService'
 import { request, ApiError } from '../composables/api'
 import { formatStatus, type Material, type ModerationAction } from '../types/material'
+import MaterialTags from './cards/MaterialTags.vue'
 
 import { Card, CardContent, CardTitle, CardDescription } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Alert, AlertTitle, AlertDescription } from '@/components/ui/alert'
-// import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 
-const {playPauseAudio, currentAudioId, isPlaying, loading: audioLoading, formatTime,} = audioService()
+type QueueAction = Exclude<ModerationAction, 'unpublish'>
+
+const { playPauseAudio, currentAudioId, isPlaying, loading: audioLoading, formatTime } = audioService()
 
 const materials = ref<Material[]>([])
 const loading = ref(false)
 const actionLoadingId = ref<number | null>(null)
 const errorMessage = ref<string | null>(null)
 const conflictMessage = ref<string | null>(null)
+const expandedId = ref<number | null>(null)
+
+function toggleExpand(id: number) {
+  expandedId.value = expandedId.value === id ? null : id
+}
+
+function hasDetails(item: Material) {
+  return Boolean(item.description || item.tags?.length)
+}
 
 async function loadQueue() {
   loading.value = true
@@ -27,6 +50,9 @@ async function loadQueue() {
 
   try {
     materials.value = await request<Material[]>('/rest-api/moderator/materials')
+    if (expandedId.value !== null && !materials.value.some((m) => m.id === expandedId.value)) {
+      expandedId.value = null
+    }
   } catch (error) {
     errorMessage.value = error instanceof Error ? error.message : 'Не удалось загрузить очередь.'
   } finally {
@@ -34,9 +60,10 @@ async function loadQueue() {
   }
 }
 
-async function handleAction(id: number, action: 'approve' | 'disapprove') {
+async function handleAction(id: number, action: QueueAction) {
   actionLoadingId.value = id
   errorMessage.value = null
+  conflictMessage.value = null
 
   try {
     await request(`/rest-api/moderator/${action}/${id}`, { method: 'POST' })
@@ -44,6 +71,7 @@ async function handleAction(id: number, action: 'approve' | 'disapprove') {
   } catch (error) {
     errorMessage.value = error instanceof Error ? error.message : 'Ошибка при обработке.'
     if (error instanceof ApiError && error.status === 409) {
+      conflictMessage.value = error.message
       await loadQueue()
     }
   } finally {
@@ -54,11 +82,10 @@ async function handleAction(id: number, action: 'approve' | 'disapprove') {
 onMounted(() => {
   loadQueue()
 })
-
 </script>
 
 <template>
-  <div class="w-full max-w-4xl mx-auto p-6 md:p-8 space-y-6">
+  <div class="w-full max-w-5xl mx-auto py-8 px-4 space-y-6">
     <div class="flex items-center justify-between gap-4 border-b pb-4">
       <div>
         <div class="text-2xl font-bold tracking-tight flex items-center gap-2">
@@ -84,10 +111,10 @@ onMounted(() => {
 
     <Alert v-if="errorMessage" variant="destructive">
       <AlertCircle class="size-4" />
-      <AlertTitle>Внимание</AlertTitle>
+      <AlertTitle>{{ conflictMessage ? 'Конфликт состояния' : 'Внимание' }}</AlertTitle>
       <AlertDescription class="flex items-center justify-between gap-4">
         <span>{{ errorMessage }}</span>
-        <Button variant="outline" size="sm" class="border-destructive/40 shrink-0" @click="loadQueue">
+        <Button variant="outline" size="sm" class="border-destructive/40 shrink-0 cursor-pointer" @click="loadQueue">
           Обновить список
         </Button>
       </AlertDescription>
@@ -97,7 +124,7 @@ onMounted(() => {
       <div v-for="i in 3" :key="i" class="h-24 rounded-lg bg-muted/60 animate-pulse border" />
     </div>
 
-    <Card v-else-if="materials.length === 0" class="border-dashed">
+    <Card v-else-if="materials.length === 0" class="py-0 gap-0 border-dashed">
       <CardContent class="flex flex-col items-center justify-center p-8 sm:p-12 text-center space-y-3">
         <Inbox class="size-10 text-muted-foreground stroke-1" />
         <div class="space-y-1">
@@ -111,13 +138,13 @@ onMounted(() => {
       <Card
           v-for="item in materials"
           :key="item.id"
-          class="overflow-hidden border hover:border-primary/40 transition-colors"
+          class="py-0 gap-0 overflow-hidden border hover:border-primary/40 transition-colors"
       >
         <CardContent class="p-4 flex flex-col sm:flex-row gap-4 sm:items-center justify-between">
           <div class="flex items-center gap-4 min-w-0 flex-1">
             <div
                 class="relative size-16 rounded-lg overflow-hidden bg-muted flex items-center justify-center shrink-0 border cursor-pointer group"
-                @click="playPauseAudio(item.id)"
+                @click.stop="playPauseAudio(item.id)"
             >
               <img
                   v-if="item.coverUrl"
@@ -146,12 +173,20 @@ onMounted(() => {
               </div>
             </div>
 
-            <div class="min-w-0 space-y-1">
+            <div
+                class="min-w-0 space-y-1 flex-1"
+                :class="{ 'cursor-pointer': hasDetails(item) }"
+                @click="hasDetails(item) && toggleExpand(item.id)"
+            >
               <div class="flex flex-wrap items-center gap-2">
                 <CardTitle class="text-base leading-snug truncate">
                   {{ item.title }}
                 </CardTitle>
-                <Badge :variant="formatStatus(item.status).variant" class="text-[11px]">
+                <Badge
+                    :variant="formatStatus(item.status).variant"
+                    :class="formatStatus(item.status).className"
+                    class="text-[11px]"
+                >
                   {{ formatStatus(item.status).label }}
                 </Badge>
                 <Badge variant="outline" class="text-[11px]">
@@ -159,11 +194,21 @@ onMounted(() => {
                 </Badge>
               </div>
 
-              <CardDescription class="text-xs flex items-center gap-2">
+              <CardDescription class="text-xs flex items-center gap-2 flex-wrap">
                 <span>{{ item.authorName }}</span>
                 <span class="font-mono">
-                  {{ formatTime(item.durationMs ? item.durationMs / 1000 : null)}}
+                  {{ formatTime(item.durationMs ? item.durationMs / 1000 : null) }}
                 </span>
+                <template v-if="hasDetails(item)">
+                  <span>·</span>
+                  <span class="inline-flex items-center gap-0.5 text-primary">
+                    {{ expandedId === item.id ? 'Скрыть' : 'Подробнее' }}
+                    <ChevronDown
+                        class="size-3.5 transition-transform duration-200"
+                        :class="{ 'rotate-180': expandedId === item.id }"
+                    />
+                  </span>
+                </template>
               </CardDescription>
 
               <p v-if="item.description" class="text-xs text-muted-foreground line-clamp-1 pt-0.5">
@@ -178,7 +223,7 @@ onMounted(() => {
                 size="sm"
                 class="gap-1.5 text-destructive hover:bg-destructive/10 hover:text-destructive cursor-pointer"
                 :disabled="actionLoadingId === item.id"
-                @click="handleAction(item.id, 'disapprove')"
+                @click.stop="handleAction(item.id, 'disapprove')"
             >
               <Loader2 v-if="actionLoadingId === item.id" class="size-4 animate-spin" />
               <X v-else class="size-4" />
@@ -189,7 +234,7 @@ onMounted(() => {
                 size="sm"
                 class="gap-1.5 cursor-pointer"
                 :disabled="actionLoadingId === item.id"
-                @click="handleAction(item.id, 'approve')"
+                @click.stop="handleAction(item.id, 'approve')"
             >
               <Loader2 v-if="actionLoadingId === item.id" class="size-4 animate-spin" />
               <Check v-else class="size-4" />
@@ -197,6 +242,29 @@ onMounted(() => {
             </Button>
           </div>
         </CardContent>
+
+        <div
+            v-if="expandedId === item.id && hasDetails(item)"
+            class="px-4 py-3 border-t bg-muted/30 space-y-3"
+        >
+          <p
+              v-if="item.description"
+              class="text-sm text-foreground/90 whitespace-pre-line leading-relaxed"
+          >
+            {{ item.description }}
+          </p>
+
+          <div v-if="item.tags?.length" class="space-y-1.5">
+            <span class="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+              Теги
+            </span>
+
+            <MaterialTags
+                :tags="item.tags"
+                :limit="item.tags.length"
+            />
+          </div>
+        </div>
       </Card>
     </div>
   </div>

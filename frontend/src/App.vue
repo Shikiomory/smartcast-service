@@ -11,10 +11,13 @@ import {
   ChevronUp,
   Volume2,
   VolumeX,
+  Sun,
+  Moon,
 } from "@lucide/vue"
 
-import { RouterView, RouterLink } from 'vue-router'
+import { RouterView, RouterLink, useRoute } from 'vue-router'
 import { computed, onMounted, ref } from "vue"
+import { useColorMode } from "@vueuse/core"
 import { authService } from "./composables/authService"
 import { audioService } from "./composables/audioService"
 import { playlistService } from "./composables/playlistService"
@@ -22,8 +25,28 @@ import { historyService } from "./composables/historyService"
 import NowPlayingOverlay from "./components/NowPlayingOverlay.vue"
 import SearchDropdown from "./components/SearchDropDown.vue"
 
+import logoLight from "./assets/logo-light.svg"
+import logoDark from "./assets/logo-dark.svg"
+
 import { Slider } from "@/components/ui/slider"
 import { Button } from "@/components/ui/button"
+
+const route = useRoute()
+const colorMode = useColorMode()
+
+function toggleTheme() {
+  colorMode.value = colorMode.value === 'dark' ? 'light' : 'dark'
+}
+
+function navLinkClass(path: string, exact = false) {
+  const active = exact
+      ? route.path === path
+      : route.path === path || route.path.startsWith(`${path}/`)
+
+  return active
+      ? 'bg-secondary text-foreground font-medium'
+      : 'text-muted-foreground hover:text-foreground hover:bg-secondary/60'
+}
 
 const { login, registration, logout, isAuthenticated, authStatus, isModerator, isAdmin } = authService()
 const {
@@ -89,60 +112,106 @@ onMounted(() => {
 <template>
   <div class="min-h-screen flex flex-col bg-background text-foreground">
     <header class="sticky top-0 z-40 w-full border-b bg-background">
-      <div class="container flex h-16 items-center justify-between gap-4 px-4 sm:px-8 mx-auto max-w-7xl">
-        <div>
-          <RouterLink to="/" class="flex items-center gap-2 font-bold text-2xl tracking-tight transition-opacity hover:opacity-90">
-            <span>Smartcast</span>
-          </RouterLink>
+      <div class="flex h-16 sm:h-20 items-center justify-between gap-4 sm:gap-6 px-4 sm:px-6 lg:px-8 mx-auto max-w-[1536px]">
+        <RouterLink
+            to="/"
+            class="flex items-center shrink-0 transition-opacity hover:opacity-90"
+            aria-label="Smartcast — на главную"
+        >
+          <img
+              :src="logoLight"
+              alt="Smartcast"
+              class="h-12 sm:h-20 w-auto block dark:hidden select-none"
+          />
+          <img
+              :src="logoDark"
+              alt="Smartcast"
+              class="h-12 sm:h-20 w-auto hidden dark:block select-none"
+          />
+        </RouterLink>
+
+        <div class="flex-1 max-w-lg">
+          <SearchDropdown />
         </div>
 
-        <SearchDropdown />
+        <div class="flex items-center gap-3 lg:gap-5 shrink-0">
+          <nav class="flex items-center gap-1 text-sm sm:text-[15px]">
+            <RouterLink
+                to="/"
+                class="px-3 py-2 rounded-lg transition-colors whitespace-nowrap"
+                :class="navLinkClass('/', true)"
+            >
+              Главная
+            </RouterLink>
 
-        <nav class="flex items-center gap-6 text-sm font-medium">
-          <RouterLink to="/" class="text-muted-foreground transition-colors hover:text-foreground" active-class="!text-foreground font-semibold">
-            Главная
-          </RouterLink>
+            <RouterLink
+                v-if="isModerator()"
+                to="/moderation"
+                class="px-3 py-2 rounded-lg transition-colors flex items-center gap-1.5 whitespace-nowrap"
+                :class="navLinkClass('/moderation')"
+            >
+              <ShieldCheck class="size-4 text-primary shrink-0" />
+              <span>Модерация</span>
+            </RouterLink>
 
-          <RouterLink v-if="isModerator()" to="/moderation" class="text-muted-foreground transition-colors hover:text-foreground flex items-center gap-1.5" active-class="!text-foreground font-semibold">
-            <ShieldCheck class="size-4 text-primary" />
-            <span>Модерация</span>
-          </RouterLink>
+            <RouterLink
+                v-if="isAdmin()"
+                to="/admin"
+                class="px-3 py-2 rounded-lg transition-colors flex items-center gap-1.5 whitespace-nowrap"
+                :class="navLinkClass('/admin')"
+            >
+              <LayoutDashboard class="size-4 text-primary shrink-0" />
+              <span>Админка</span>
+            </RouterLink>
 
-          <RouterLink v-if="isAdmin()" to="/admin" class="text-muted-foreground transition-colors hover:text-foreground flex items-center gap-1.5" active-class="!text-foreground font-semibold">
-            <LayoutDashboard class="size-4 text-primary" />
-            <span>Админка</span>
-          </RouterLink>
+            <RouterLink
+                v-if="isAuthenticated()"
+                to="/profile"
+                class="px-3 py-2 rounded-lg transition-colors whitespace-nowrap"
+                :class="navLinkClass('/profile')"
+            >
+              Профиль
+            </RouterLink>
+          </nav>
 
-          <RouterLink v-if="isAuthenticated()" to="/profile" class="text-muted-foreground transition-colors hover:text-foreground" active-class="!text-foreground font-semibold">
-            Профиль
-          </RouterLink>
-        </nav>
-
-        <div class="flex items-center gap-2">
-          <template v-if="!isAuthenticated()">
-            <Button variant="ghost" size="sm" @click="login" class="cursor-pointer">
-              Войти
+          <div class="flex items-center gap-2 shrink-0 pl-3 border-l border-border/60">
+            <Button
+                variant="ghost"
+                size="icon"
+                class="size-10 rounded-full shrink-0 cursor-pointer text-muted-foreground hover:text-foreground"
+                title="Переключить тему"
+                aria-label="Переключить тему"
+                @click="toggleTheme"
+            >
+              <Sun class="size-[18px] hidden dark:block" />
+              <Moon class="size-[18px] block dark:hidden" />
             </Button>
-            <Button size="sm" @click="registration" class="cursor-pointer">
-              Регистрация
-            </Button>
-          </template>
 
-          <Button v-else variant="outline" size="sm" class="gap-1.5 cursor-pointer" @click="handleLogout">
-            <LogOut class="size-4" />
-            <span class="hidden sm:inline">Выйти</span>
-          </Button>
+            <template v-if="!isAuthenticated()">
+              <Button variant="ghost" @click="login" class="cursor-pointer">
+                Войти
+              </Button>
+              <Button @click="registration" class="cursor-pointer">
+                Регистрация
+              </Button>
+            </template>
+
+            <Button v-else variant="outline" class="gap-1.5 cursor-pointer" @click="handleLogout">
+              <LogOut class="size-4" />
+              <span class="hidden sm:inline">Выйти</span>
+            </Button>
+          </div>
         </div>
       </div>
     </header>
 
-    <main class="flex-1" :class="{ 'pb-28': currentAudioId !== null }">
+    <main class="flex-1 bg-zinc-50 dark:bg-zinc-900/50" :class="{ 'pb-28': currentAudioId !== null }">
       <RouterView />
     </main>
 
     <aside
         v-if="currentAudioId !== null"
-        class="fixed bottom-6 inset-x-4 mx-auto max-w-3xl z-40 flex items-center gap-3 sm:gap-4 px-4 sm:px-6 py-2.5 rounded-full border bg-card/90 backdrop-blur shadow-lg cursor-pointer hover:border-primary/40 transition-colors"
+        class="fixed bottom-6 inset-x-4 mx-auto max-w-3xl z-40 flex items-center gap-3 sm:gap-4 px-4 sm:px-6 py-2.5 rounded-full border border-border/80 bg-card/85 backdrop-blur-md shadow-xl shadow-black/5 dark:shadow-black/40 cursor-pointer hover:border-primary/50 transition-colors"
         @click="isPlayerExpanded = true"
     >
       <div class="flex items-center gap-1 shrink-0" @click.stop>
@@ -150,6 +219,7 @@ onMounted(() => {
             variant="ghost"
             size="icon"
             class="size-8 rounded-full cursor-pointer"
+            title="Предыдущий трек"
             :disabled="loading || (!hasPrev && (currentTime ?? 0) <= 3)"
             @click="playPrev"
         >
@@ -158,7 +228,8 @@ onMounted(() => {
 
         <Button
             size="icon"
-            class="size-10 rounded-full shrink-0 shadow-md cursor-pointer"
+            class="size-10 rounded-full shrink-0 shadow-md shadow-primary/25 cursor-pointer"
+            :title="isPlaying ? 'Пауза' : 'Воспроизвести'"
             :disabled="loading"
             @click="playPauseAudio()"
         >
@@ -171,6 +242,7 @@ onMounted(() => {
             variant="ghost"
             size="icon"
             class="size-8 rounded-full cursor-pointer"
+            title="Следующий трек"
             :disabled="loading || !hasNext"
             @click="playNext"
         >

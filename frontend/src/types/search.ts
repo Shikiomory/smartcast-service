@@ -1,4 +1,4 @@
-export type SearchItemType = 'TITLE' | 'AUTHOR' | 'GENRE'
+export type SearchItemType = 'TITLE' | 'AUTHOR' | 'GENRE' | 'TAG'
 export type SearchScope = 'ALL' | SearchItemType
 
 export interface SearchItem {
