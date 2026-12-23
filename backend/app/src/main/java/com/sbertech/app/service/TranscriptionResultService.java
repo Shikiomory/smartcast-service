@@ -8,6 +8,7 @@ import com.sbertech.app.entity.ProcessingJob;
 import com.sbertech.app.entity.ProcessingJobStatus;
 import com.sbertech.app.entity.ProcessingJobType;
 import com.sbertech.app.entity.Transcript;
+import com.sbertech.app.repository.AudioContentRepository;
 import com.sbertech.app.repository.ProcessingJobRepository;
 import com.sbertech.app.repository.TranscriptRepository;
 import com.sbertech.core.dto.StatusDto;
@@ -31,6 +32,7 @@ public class TranscriptionResultService {
 
     private final ProcessingJobRepository jobRepository;
     private final TranscriptRepository transcriptRepository;
+    private final AudioContentRepository contentRepository;
     private final JsonMapper jsonMapper;
     private final SimpMessagingTemplate messagingTemplate;
 
@@ -74,7 +76,11 @@ public class TranscriptionResultService {
             return;
         }
 
-        AudioContent content = job.getContent();
+        AudioContent content = contentRepository
+                .findByIdForUpdate(job.getContent().getId())
+                .orElseThrow(() -> new IllegalStateException(
+                        "material not found: " + job.getId()
+                ));
 
         if (!Objects.equals(content.getId(), result.material_id())
                 || !Objects.equals(job.getSourceVersion(), result.source_version())) {
@@ -91,6 +97,18 @@ public class TranscriptionResultService {
             jobRepository.save(job);
 
             log.warn("Outdated result for job {}", job.getId());
+            return;
+        }
+
+        if (content.getStatus() == ContentStatus.DELETED) {
+            job.setStatus(ProcessingJobStatus.FAILED);
+            job.setErrorMessage("Material deleted");
+
+            jobRepository.save(job);
+
+            log.info("Ignoring transcription result for deleted material {}",
+                    content.getId());
+
             return;
         }
 

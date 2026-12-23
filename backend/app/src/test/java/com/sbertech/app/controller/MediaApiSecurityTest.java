@@ -110,7 +110,7 @@ class MediaApiSecurityTest {
         response.setAudioUrl("https://storage.example/audio.mp3");
         response.setStatus("PENDING_MODERATION");
         when(materials.addMaterial(any(), isNull(), eq("Episode"), isNull(), eq(ContentType.PODCAST),
-                eq(2L), any(Authentication.class))).thenReturn(response);
+                eq(2L), isNull(), any(Authentication.class))).thenReturn(response);
 
         mvc.perform(multipart("/rest-api/author/new-material").file(file)
                         .param("title", "Episode").param("categoryId", "2")
@@ -120,7 +120,19 @@ class MediaApiSecurityTest {
                 .andExpect(jsonPath("$.audioUrl").value("https://storage.example/audio.mp3"))
                 .andExpect(jsonPath("$.status").value("PENDING_MODERATION"));
         verify(materials).addMaterial(any(), isNull(), eq("Episode"), isNull(), eq(ContentType.PODCAST),
-                eq(2L), any(Authentication.class));
+                eq(2L), isNull(), any(Authentication.class));
+    }
+
+    @Test
+    void uploadForwardsRepeatedTagParameters() throws Exception {
+        mvc.perform(multipart("/rest-api/author/new-material").file(audio())
+                        .param("title", "Episode").param("categoryId", "2")
+                        .param("tags", "Java", "Spring")
+                        .with(jwt().authorities(new SimpleGrantedAuthority("ROLE_AUTHOR"))))
+                .andExpect(status().isCreated());
+
+        verify(materials).addMaterial(any(), isNull(), eq("Episode"), isNull(), eq(ContentType.PODCAST),
+                eq(2L), eq(List.of("Java", "Spring")), any(Authentication.class));
     }
 
     @Test
@@ -130,7 +142,7 @@ class MediaApiSecurityTest {
                         .with(oidcLogin().authorities(new SimpleGrantedAuthority("ROLE_AUTHOR"))))
                 .andExpect(status().isCreated());
         verify(materials).addMaterial(any(), isNull(), eq("Episode"), isNull(), eq(ContentType.PODCAST),
-                eq(2L), any(Authentication.class));
+                eq(2L), isNull(), any(Authentication.class));
     }
 
     @Test
