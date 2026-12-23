@@ -16,3 +16,9 @@ fi
 "$kcadm" add-roles --config "$config_file" -r smartcast --uusername service-account-smartcast-admin \
     --cclientid realm-management --rolename manage-users --rolename view-realm
 "$kcadm" add-roles --config "$config_file" -r smartcast --rname default-roles-smartcast --rolename USER
+
+"$kcadm" update realms/smartcast --config "$config_file" \
+    -s loginTheme=smartcast \
+    -s internationalizationEnabled=true \
+    -s 'supportedLocales=["ru"]' \
+    -s defaultLocale=ru
