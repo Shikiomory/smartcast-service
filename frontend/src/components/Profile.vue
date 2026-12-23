@@ -28,6 +28,9 @@ const activeTab = ref((route.query.tab as string) || 'general')
 
 watch(activeTab, (newTab) => {
   router.replace({ query: { ...route.query, tab: newTab } })
+  if (newTab === 'history') {
+    void loadHistory(history.value.length > 0)
+  }
 })
 
 watch(
