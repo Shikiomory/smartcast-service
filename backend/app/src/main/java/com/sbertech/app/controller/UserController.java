@@ -12,6 +12,8 @@ import lombok.AllArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.http.MediaType;
+import org.springframework.web.multipart.MultipartFile;
 
 import java.util.List;
 
@@ -63,8 +65,20 @@ public class UserController {
 
     //профиль
     @GetMapping("/profile")
-    public ResponseEntity<UserDto> getCurrentUser() {
-        return ResponseEntity.ok(userProfileService.getUser());
+    public ResponseEntity<UserDto> getCurrentUser(Authentication authentication) {
+        return ResponseEntity.ok(userProfileService.getUser(authentication));
+    }
+
+    @PostMapping(value = "/avatar", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public ResponseEntity<UserDto> uploadAvatar(
+            @RequestPart("file") MultipartFile file,
+            Authentication authentication) {
+        return ResponseEntity.ok(userProfileService.updateAvatar(file, authentication));
+    }
+
+    @DeleteMapping("/avatar")
+    public ResponseEntity<UserDto> deleteAvatar(Authentication authentication) {
+        return ResponseEntity.ok(userProfileService.deleteAvatar(authentication));
     }
 
     //настройки

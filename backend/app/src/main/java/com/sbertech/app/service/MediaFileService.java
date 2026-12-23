@@ -108,16 +108,28 @@ public class MediaFileService {
     }
 
     public void deleteAfterCommit(MediaAsset asset) {
+        if (asset == null) {
+            return;
+        }
+        // Сохраняем данные до удаления сущности из БД.
+        String bucket = asset.getBucket();
+        String objectKey = asset.getObjectKey();
         assetRepository.delete(asset);
-        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-            @Override
-            public void afterCommit() {
-                try {
-                    storageService.deleteFile(asset.getBucket(), asset.getObjectKey());
-                } catch (RuntimeException exception) {
-                    log.warn("Не удалось удалить прежнюю обложку из S3: {}", asset.getObjectKey());
+        TransactionSynchronizationManager.registerSynchronization(
+                new TransactionSynchronization() {
+                    @Override
+                    public void afterCommit() {
+                        try {
+                            storageService.deleteFile(bucket, objectKey);
+                        } catch (RuntimeException exception) {
+                            log.warn(
+                                    "Не удалось удалить файл из S3: {}",
+                                    objectKey,
+                                    exception
+                            );
+                        }
+                    }
                 }
-            }
-        });
+        );
     }
 }

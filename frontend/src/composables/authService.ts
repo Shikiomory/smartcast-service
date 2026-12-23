@@ -9,6 +9,7 @@ export interface UserState {
     firstName: string;
     lastName: string;
     roles: string[];
+    avatarUrl: string | null;
 }
 
 interface AuthResponse {
@@ -18,17 +19,19 @@ interface AuthResponse {
     firstName: string;
     lastName: string;
     roles: string[];
+    avatarUrl?: string | null;
 }
 
 const backendUrl = import.meta.env.VITE_API_URL || "http://localhost:8080";
 const user = ref<UserState>({
     isAuthenticated: false,
     id: null,
+    avatarUrl: null,
     username: "",
     email: "",
     firstName: "",
     lastName: "",
-    roles: []
+    roles: [],
 })
 
 async function authStatus() {
@@ -36,12 +39,13 @@ async function authStatus() {
         const data = await request<AuthResponse>("/rest-api/auth/status");
         user.value = {
             isAuthenticated: true,
-            id: data.id,
-            username: data.username,
-            email: data.email,
-            firstName: data.firstName,
-            lastName: data.lastName,
-            roles: data.roles,
+            id: data.id ?? null,
+            username: data.username ?? "",
+            email: data.email ?? "",
+            firstName: data.firstName ?? "",
+            lastName: data.lastName ?? "",
+            roles: Array.isArray(data.roles) ? data.roles : [],
+            avatarUrl: data.avatarUrl ?? null,
         }
     } catch (error) {
         console.log("Ошибка проверки авторизации: " + error);
@@ -49,13 +53,15 @@ async function authStatus() {
     }
 }
 
+function hasRole(role: string): boolean {
+    const roles = user.value?.roles;
+    return Boolean(user.value?.isAuthenticated && Array.isArray(roles) && roles.includes(role));
+}
+
 function isAuthenticated() {
     return user.value.isAuthenticated
 }
 
-function hasRole(role: string): boolean {
-    return user.value.isAuthenticated && user.value.roles.includes(role);
-}
 
 // function hasAnyRole(...roles: string[]): boolean {
 //     return user.value.isAuthenticated && roles.some(role => user.value.roles.includes(role));
@@ -86,12 +92,31 @@ function resetAuth() {
     user.value = {
         isAuthenticated: false,
         id: null,
+        avatarUrl: null,
         username: "",
         email: "",
         firstName: "",
         lastName: "",
         roles: []
     }
+}
+
+async function refreshProfile() {
+    const data = await request<AuthResponse>(
+        "/rest-api/user/profile"
+    );
+
+    user.value = {
+        ...user.value,
+        isAuthenticated: true,
+        id: data.id ?? null,
+        username: data.username ?? "",
+        email: data.email ?? "",
+        firstName: data.firstName ?? "",
+        lastName: data.lastName ?? "",
+        roles: Array.isArray(data.roles) ? data.roles : [],
+        avatarUrl: data.avatarUrl ?? null,
+    };
 }
 
 export function authService() {
@@ -101,6 +126,7 @@ export function authService() {
         isModerator,
         isAdmin,
         authStatus,
+        refreshProfile,
         login,
         registration,
         logout,

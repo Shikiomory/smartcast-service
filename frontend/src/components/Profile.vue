@@ -48,7 +48,11 @@ watch(
   <div class="w-full max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8 space-y-6">
     <div class="flex flex-col sm:flex-row sm:items-center gap-4 sm:gap-5 p-5 sm:p-6 rounded-2xl border border-zinc-200/80 dark:border-white/10 bg-card shadow-xs dark:shadow-none">
       <Avatar class="size-16 sm:size-20 ring-2 ring-primary/20 shrink-0">
-        <AvatarImage src="" :alt="user.username" />
+        <AvatarImage
+            v-if="user.avatarUrl"
+            :src="user.avatarUrl"
+            :alt="user.username"
+        />
         <AvatarFallback class="text-xl font-bold bg-primary/15 text-primary">
           {{ initials }}
         </AvatarFallback>

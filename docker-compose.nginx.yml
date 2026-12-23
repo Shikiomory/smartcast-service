@@ -44,80 +44,104 @@ services:
 #      - REDIS_HOST=redis
 #      - REDIS_PORT=6379
 
-  smartcast-backend-1:
+  smartcast-backend-build:
     build:
       context: ./backend
-    depends_on:
-      keycloak:
-        condition: service_healthy
-      postgres:
-        condition: service_healthy
-      rustfs:
-        condition: service_healthy
-      redis:
-        condition: service_healthy
-      elasticsearch:
-        condition: service_started
-      kafka-topics-init:
-        condition: service_completed_successfully
     volumes:
       - ./backend:/app
       - ~/.m2:/root/.m2
-    command: sh -c "./mvnw spring-boot:run -pl app -Dmaven.test.skip=true"
-    environment:
-      - SPRING_PROFILES_ACTIVE=dev
-      - MANAGEMENT_ADDRESS=0.0.0.0
-      - PROMETHEUS_URL=http://prometheus:9090
-      - ELASTICSEARCH_URL=http://elasticsearch:9200
-      - KEYCLOAK_INTERNAL_URL=http://keycloak:8080/auth
-      - KEYCLOAK_EXTERNAL_URL=http://localhost/auth
-      - FRONTEND_URL=http://localhost
-      - DB_URL=jdbc:postgresql://postgres:5432/SmartCast
-      - DB_USERNAME=${DB_USERNAME:-postgres}
-      - DB_PASSWORD=${DB_PASSWORD:-smartcast_dev}
-      - S3_ENDPOINT=http://rustfs:9000
-      - S3_PUBLIC_ENDPOINT=${S3_PUBLIC_ENDPOINT:-http://localhost:9000}
-      - S3_ACCESS_KEY=${S3_ACCESS_KEY:-rustfsadmin}
-      - S3_SECRET_KEY=${S3_SECRET_KEY:-rustfsadmin}
-      - S3_BUCKET_NAME=${S3_BUCKET_NAME:-smartcast-bucket}
-      - REDIS_HOST=redis
-      - REDIS_PORT=6379
+    command: sh -c "./mvnw clean install -Dmaven.test.skip=true"
+    restart: "no"
+
+  smartcast-backend-1:
+      build:
+        context: ./backend
+      depends_on:
+        smartcast-backend-build:
+          condition: service_completed_successfully
+        keycloak:
+          condition: service_healthy
+        postgres:
+          condition: service_healthy
+        rustfs:
+          condition: service_healthy
+        redis:
+          condition: service_healthy
+        elasticsearch:
+          condition: service_started
+        kafka-topics-init:
+          condition: service_completed_successfully
+      volumes:
+        - ./backend:/app
+        - ~/.m2:/root/.m2
+      command: sh -c "./mvnw spring-boot:run -pl app -Dmaven.test.skip=true"
+      environment:
+        - SPRING_PROFILES_ACTIVE=dev
+        - MANAGEMENT_ADDRESS=0.0.0.0
+        - PROMETHEUS_URL=http://prometheus:9090
+        - ELASTICSEARCH_URL=http://elasticsearch:9200
+        - KEYCLOAK_INTERNAL_URL=http://keycloak:8080/auth
+        - KEYCLOAK_EXTERNAL_URL=http://localhost/auth
+        - FRONTEND_URL=http://localhost
+        - DB_URL=jdbc:postgresql://postgres:5432/SmartCast
+        - DB_USERNAME=${DB_USERNAME:-postgres}
+        - DB_PASSWORD=${DB_PASSWORD:-smartcast_dev}
+        - S3_ENDPOINT=http://rustfs:9000
+        - S3_PUBLIC_ENDPOINT=${S3_PUBLIC_ENDPOINT:-http://localhost:9000}
+        - S3_ACCESS_KEY=${S3_ACCESS_KEY:-rustfsadmin}
+        - S3_SECRET_KEY=${S3_SECRET_KEY:-rustfsadmin}
+        - S3_BUCKET_NAME=${S3_BUCKET_NAME:-smartcast-bucket}
+        - REDIS_HOST=redis
+        - REDIS_PORT=6379
+        - SPRING_KAFKA_BOOTSTRAP_SERVERS=kafka:9092
+        - SPRING_KAFKA_PRODUCER_KEY_SERIALIZER=org.apache.kafka.common.serialization.StringSerializer
+        - SPRING_KAFKA_PRODUCER_VALUE_SERIALIZER=org.apache.kafka.common.serialization.StringSerializer
+        - SPRING_JPA_HIBERNATE_DDL_AUTO=update
 
   smartcast-backend-2:
-    build:
-      context: ./backend
-    depends_on:
-      keycloak:
-        condition: service_healthy
-      postgres:
-        condition: service_healthy
-      rustfs:
-        condition: service_healthy
-      redis:
-        condition: service_healthy
-    volumes:
-      - ./backend:/app
-      - ~/.m2:/root/.m2
-    command: sh -c "./mvnw spring-boot:run -pl app -Dmaven.test.skip=true"
-    environment:
-      - SPRING_PROFILES_ACTIVE=dev
-      - KEYCLOAK_INTERNAL_URL=http://keycloak:8080/auth
-      - KEYCLOAK_EXTERNAL_URL=http://localhost/auth
-      - FRONTEND_URL=http://localhost
-      - DB_URL=jdbc:postgresql://postgres:5432/SmartCast
-      - DB_USERNAME=${DB_USERNAME:-postgres}
-      - DB_PASSWORD=${DB_PASSWORD:-smartcast_dev}
-      - S3_ENDPOINT=http://rustfs:9000
-      - S3_PUBLIC_ENDPOINT=${S3_PUBLIC_ENDPOINT:-http://localhost:9000}
-      - S3_ACCESS_KEY=${S3_ACCESS_KEY:-rustfsadmin}
-      - S3_SECRET_KEY=${S3_SECRET_KEY:-rustfsadmin}
-      - S3_BUCKET_NAME=${S3_BUCKET_NAME:-smartcast-bucket}
-      - REDIS_HOST=redis
-      - REDIS_PORT=6379
-      - SPRING_KAFKA_BOOTSTRAP_SERVERS=kafka:9092
-      - SPRING_KAFKA_PRODUCER_KEY_SERIALIZER=org.apache.kafka.common.serialization.StringSerializer
-      - SPRING_KAFKA_PRODUCER_VALUE_SERIALIZER=org.apache.kafka.common.serialization.StringSerializer
-
+      build:
+        context: ./backend
+      depends_on:
+        smartcast-backend-build:
+          condition: service_completed_successfully
+        keycloak:
+          condition: service_healthy
+        postgres:
+          condition: service_healthy
+        rustfs:
+          condition: service_healthy
+        redis:
+          condition: service_healthy
+        elasticsearch:
+          condition: service_started
+        kafka-topics-init:
+          condition: service_completed_successfully
+      volumes:
+        - ./backend:/app
+        - ~/.m2:/root/.m2
+      command: sh -c "./mvnw spring-boot:run -pl app -Dmaven.test.skip=true"
+      environment:
+        - SPRING_PROFILES_ACTIVE=dev
+        - MANAGEMENT_ADDRESS=0.0.0.0
+        - PROMETHEUS_URL=http://prometheus:9090
+        - ELASTICSEARCH_URL=http://elasticsearch:9200
+        - KEYCLOAK_INTERNAL_URL=http://keycloak:8080/auth
+        - KEYCLOAK_EXTERNAL_URL=http://localhost/auth
+        - FRONTEND_URL=http://localhost
+        - DB_URL=jdbc:postgresql://postgres:5432/SmartCast
+        - DB_USERNAME=${DB_USERNAME:-postgres}
+        - DB_PASSWORD=${DB_PASSWORD:-smartcast_dev}
+        - S3_ENDPOINT=http://rustfs:9000
+        - S3_PUBLIC_ENDPOINT=${S3_PUBLIC_ENDPOINT:-http://localhost:9000}
+        - S3_ACCESS_KEY=${S3_ACCESS_KEY:-rustfsadmin}
+        - S3_SECRET_KEY=${S3_SECRET_KEY:-rustfsadmin}
+        - S3_BUCKET_NAME=${S3_BUCKET_NAME:-smartcast-bucket}
+        - REDIS_HOST=redis
+        - REDIS_PORT=6379
+        - SPRING_KAFKA_BOOTSTRAP_SERVERS=kafka:9092
+        - SPRING_KAFKA_PRODUCER_KEY_SERIALIZER=org.apache.kafka.common.serialization.StringSerializer
+        - SPRING_KAFKA_PRODUCER_VALUE_SERIALIZER=org.apache.kafka.common.serialization.StringSerializer
+        - SPRING_JPA_HIBERNATE_DDL_AUTO=update
   elasticsearch:
     extends:
       file: docker-compose.dev.yml
@@ -174,6 +198,10 @@ services:
     volumes:
       - postgres_data:/var/lib/postgresql
       - ./backend/app/src/main/resources/db/changelog/changes/001-create-base-schema.sql:/docker-entrypoint-initdb.d/001-create-base-schema.sql:ro
+      - ./backend/app/src/main/resources/db/changelog/changes/002-create-playlists.sql:/docker-entrypoint-initdb.d/002-create-playlists.sql:ro
+      - ./backend/app/src/main/resources/db/changelog/changes/003-create-account-access.sql:/docker-entrypoint-initdb.d/003-create-account-access.sql:ro
+      - ./backend/app/src/main/resources/db/changelog/changes/003-create-catalog-search.sql:/docker-entrypoint-initdb.d/004-create-catalog-search.sql:ro
+      - ./backend/app/src/main/resources/db/changelog/changes/004-create-listening-history.sql:/docker-entrypoint-initdb.d/005-create-listening-history.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
       interval: 5s

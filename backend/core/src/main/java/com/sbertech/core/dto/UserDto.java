@@ -15,4 +15,5 @@ public class UserDto {
     private RoleEnum role;
     private Set<RoleEnum> roles;
     private boolean blocked;
+    private String avatarUrl;
 }

@@ -107,12 +107,17 @@ public class MaterialService {
                                            Authentication authentication) {
         AudioContent content = requireOwnedForUpdate(id, authentication);
         validateEditable(content, false);
+
         mediaFileService.validateImage(file);
 
         String userId = currentUserService.getSubject(authentication);
+
         MediaAsset oldCover = content.getCover();
-        content.setCover(mediaFileService.upload(
-                file, MediaAssetType.COVER, "covers", userId));
+
+        MediaAsset newCover = mediaFileService.upload(
+                file, MediaAssetType.COVER, "covers", userId);
+
+        content.setCover(newCover);
 
         if (content.getStatus() != ContentStatus.DRAFT) {
             content.setStatus(ContentStatus.PENDING_MODERATION);
