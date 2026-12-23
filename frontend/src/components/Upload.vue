@@ -43,27 +43,30 @@ import { Textarea } from '@/components/ui/textarea'
 import { Progress } from '@/components/ui/progress'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 
-import { FileAudio, XIcon, Loader2, CheckCircle, AlertCircle, ArrowLeftIcon } from '@lucide/vue'
+import {
+  FileAudio,
+  ImagePlus,
+  UploadCloud,
+  XIcon,
+  Loader2,
+  CheckCircle,
+  AlertCircle,
+  ArrowLeftIcon,
+} from '@lucide/vue'
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import axios from 'axios'
 import { useRouter, onBeforeRouteLeave } from 'vue-router'
 import { apiClient, request, ApiError } from '../composables/api'
+import type { Category, MaterialType } from '../types/material'
 
 const router = useRouter()
 
 interface MetaData {
   title: string
-  author: string
-  type: string
+  type: MaterialType
   categoryId: string
   tags: string[]
   description: string
-}
-
-interface Category {
-  id: number
-  name: string
-  description: string | null
 }
 
 const soundFile = ref<File | null>(null)
@@ -73,12 +76,53 @@ const categories = ref<Category[]>([])
 
 const form = ref<MetaData>({
   title: '',
-  author: '',
   type: 'PODCAST',
   categoryId: '',
   tags: [],
   description: '',
 })
+
+const tagField = ref<HTMLDivElement | null>(null)
+const tagDraft = ref('')
+const tagError = ref('')
+const maxTagLength = 100
+
+function updateTagDraft(event: Event) {
+  if (!(event.target instanceof HTMLInputElement)) return
+  tagDraft.value = event.target.value
+  tagError.value = ''
+}
+
+function commitTags(): boolean {
+  const input = tagField.value?.querySelector<HTMLInputElement>('input:not([type="hidden"])')
+  const names = [...form.value.tags, input?.value ?? tagDraft.value]
+      .flatMap(value => value.split(','))
+      .map(name => name.trim())
+      .filter(Boolean)
+
+  if (names.some(name => name.length > maxTagLength)) {
+    tagError.value = 'Длина одного тега не должна превышать 100 символов.'
+    input?.focus()
+    return false
+  }
+
+  form.value.tags = [...new Set(names)]
+  tagError.value = ''
+  tagDraft.value = ''
+  if (input && input.value) {
+    input.value = ''
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+  }
+  return true
+}
+
+function onTagKeydown(event: KeyboardEvent) {
+  if (!(event.target instanceof HTMLInputElement) || event.isComposing) return
+  if (event.key !== 'Enter' && event.key !== ',') return
+  event.preventDefault()
+  event.stopPropagation()
+  commitTags()
+}
 
 const uploadProgress = ref(0)
 const isSubmitting = ref(false)
@@ -93,9 +137,9 @@ const isDirty = computed(() => {
       coverFile.value ||
       form.value.title.trim() ||
       form.value.categoryId.trim() ||
-      form.value.author.trim() ||
       form.value.description.trim() ||
-      form.value.tags.length > 0
+      tagDraft.value.trim() ||
+      form.value.tags.length > 0,
   )
 })
 
@@ -138,6 +182,8 @@ async function uploadAudio() {
     return
   }
 
+  if (!commitTags()) return
+
   isSubmitting.value = true
   uploadProgress.value = 0
   errorMessage.value = null
@@ -152,7 +198,6 @@ async function uploadAudio() {
     }
 
     formData.append('title', form.value.title.trim())
-    formData.append('author', form.value.author.trim())
     formData.append('type', form.value.type)
     formData.append('categoryId', form.value.categoryId)
     formData.append('description', form.value.description.trim())
@@ -169,7 +214,7 @@ async function uploadAudio() {
       },
     })
 
-    successMessage.value = 'Материал успешно загружен и отправлен на модерацию'
+    successMessage.value = 'Материал загружен и отправлен на обработку'
     clearForm()
   } catch (error) {
     if (axios.isCancel(error)) {
@@ -190,7 +235,6 @@ async function uploadAudio() {
 function clearForm() {
   form.value = {
     title: '',
-    author: '',
     type: 'PODCAST',
     categoryId: '',
     tags: [],
@@ -250,157 +294,219 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <Card class="w-full max-w-3xl mx-auto my-10">
-    <CardHeader>
+  <Card class="w-full max-w-5xl mx-auto my-8 overflow-hidden">
+    <CardHeader class="space-y-3">
       <Button
           variant="ghost"
-          class="w-fit cursor-pointer"
+          class="w-fit -ml-2 cursor-pointer text-muted-foreground hover:text-foreground"
           size="sm"
           aria-label="назад"
           @click="router.push({ path: '/profile', query: { tab: 'podcasts' } })"
       >
-        <ArrowLeftIcon class="size-4" />
-        назад
+        <ArrowLeftIcon class="size-4 mr-1.5" />
+        К моим загрузкам
       </Button>
-      <CardTitle>
-        Загрузка аудиозаписи
-      </CardTitle>
-      <CardDescription>
-        Заполните метаданные и прикрепите аудиофайл для публикации.
-      </CardDescription>
+
+      <div>
+        <CardTitle class="text-2xl">Загрузка аудиозаписи</CardTitle>
+        <CardDescription class="mt-1">
+          Заполните метаданные и прикрепите аудиофайл для публикации.
+        </CardDescription>
+      </div>
     </CardHeader>
 
     <CardContent class="space-y-6">
-      <Field>
-        <FieldLabel>
-          Аудиофайл
-        </FieldLabel>
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        <!-- Левая колонка: Обложка и аудиофайл -->
+        <div class="lg:col-span-4 space-y-5">
+          <Field>
+            <FieldLabel>Обложка</FieldLabel>
 
-        <Input
-            v-if="!soundFile"
-            type="file"
-            accept=".mp3,.wav,.flac,audio/*"
-            @change="uploadFile"
-        />
+            <label
+                v-if="!coverFile"
+                class="aspect-square w-full rounded-xl border-2 border-dashed border-border hover:border-primary/50 hover:bg-accent/40 flex flex-col items-center justify-center gap-2 p-4 text-center cursor-pointer transition-colors"
+            >
+              <ImagePlus class="size-8 text-muted-foreground opacity-75" />
+              <div class="space-y-0.5">
+                <p class="text-sm font-medium text-foreground">Выбрать обложку</p>
+                <p class="text-xs text-muted-foreground">PNG, JPG или WebP</p>
+              </div>
+              <Input
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp"
+                  class="hidden"
+                  @change="uploadCover"
+              />
+            </label>
 
-        <Attachment v-else>
-          <AttachmentMedia>
-            <FileAudio class="size-4" />
-          </AttachmentMedia>
-          <AttachmentContent>
-            <AttachmentTitle>
-              {{ soundFile.name }}
-            </AttachmentTitle>
-            <AttachmentDescription>
-              {{ formatFileSize(soundFile.size) }}
-            </AttachmentDescription>
-          </AttachmentContent>
-          <AttachmentActions>
-            <AttachmentAction aria-label="Удалить файл" @click="removeAudio()">
-              <XIcon class="size-4" />
-            </AttachmentAction>
-          </AttachmentActions>
-        </Attachment>
-        <FieldDescription>
-          Выберите аудиозапись в формате MP3, WAV или FLAC
-        </FieldDescription>
-      </Field>
+            <Attachment v-else orientation="vertical">
+              <AttachmentMedia variant="image" class="relative aspect-square w-full overflow-hidden rounded-lg bg-muted">
+                <img
+                    v-if="coverPreviewUrl"
+                    :src="coverPreviewUrl"
+                    alt=""
+                    aria-hidden="true"
+                    class="absolute inset-0 size-full object-cover scale-150 blur-xl saturate-150 opacity-75 dark:opacity-55 pointer-events-none select-none"
+                />
+                <img
+                    v-if="coverPreviewUrl"
+                    :src="coverPreviewUrl"
+                    alt="Обложка"
+                    class="relative size-full object-cover"
+                />
+              </AttachmentMedia>
+              <AttachmentContent>
+                <AttachmentTitle>{{ coverFile.name }}</AttachmentTitle>
+                <AttachmentDescription>{{ formatFileSize(coverFile.size) }}</AttachmentDescription>
+              </AttachmentContent>
+              <AttachmentActions>
+                <AttachmentAction aria-label="Удалить обложку" @click="removeCover()">
+                  <XIcon class="size-4" />
+                </AttachmentAction>
+              </AttachmentActions>
+            </Attachment>
+          </Field>
 
-      <Field>
-        <FieldLabel>Обложка</FieldLabel>
-        <Input
-            v-if="!coverFile"
-            type="file"
-            accept="image/png,image/jpeg,image/webp"
-            @change="uploadCover"
-        />
-        <Attachment v-else orientation="vertical">
-          <AttachmentMedia variant="image">
-            <img v-if="coverPreviewUrl" :src="coverPreviewUrl" alt="Обложка" />
-          </AttachmentMedia>
-          <AttachmentContent>
-            <AttachmentTitle>
-              {{ coverFile.name }}
-            </AttachmentTitle>
-            <AttachmentDescription>
-              {{ formatFileSize(coverFile.size) }}
-            </AttachmentDescription>
-          </AttachmentContent>
-          <AttachmentActions>
-            <AttachmentAction aria-label="Удалить обложку" @click="removeCover()">
-              <XIcon class="size-4" />
-            </AttachmentAction>
-          </AttachmentActions>
-        </Attachment>
-        <FieldDescription>Выберите изображение в формате PNG, JPG или WebP</FieldDescription>
-      </Field>
+          <Field>
+            <FieldLabel>Аудиофайл</FieldLabel>
 
-      <FieldSeparator />
+            <label
+                v-if="!soundFile"
+                class="w-full rounded-xl border-2 border-dashed border-border hover:border-primary/50 hover:bg-accent/40 flex flex-col items-center justify-center gap-2 py-6 px-4 text-center cursor-pointer transition-colors"
+            >
+              <UploadCloud class="size-7 text-muted-foreground opacity-75" />
+              <div class="space-y-0.5">
+                <p class="text-sm font-medium text-foreground">Выбрать аудиофайл</p>
+                <p class="text-xs text-muted-foreground">MP3, WAV или FLAC</p>
+              </div>
+              <Input
+                  type="file"
+                  accept=".mp3,.wav,.flac,audio/*"
+                  class="hidden"
+                  @change="uploadFile"
+              />
+            </label>
 
-      <FieldGroup class="grid grid-cols-1 md:grid-cols-2 gap-4">
-        <Field>
-          <FieldLabel>Название аудиофайла</FieldLabel>
-          <Input v-model="form.title" placeholder="Название аудиофайла" />
-        </Field>
-        <Field>
-          <FieldLabel>Автор</FieldLabel>
-          <Input v-model="form.author" placeholder="автор" />
-        </Field>
-        <Field>
-          <FieldLabel>Тип аудио</FieldLabel>
-          <Select v-model="form.type">
-            <SelectTrigger>
-              <SelectValue placeholder="Выберите тип" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="PODCAST">подкаст</SelectItem>
-              <SelectItem value="AUDIOBOOK">аудиокнига</SelectItem>
-            </SelectContent>
-          </Select>
-        </Field>
-        <Field>
-          <FieldLabel>Категория</FieldLabel>
-          <Select v-model="form.categoryId">
-            <SelectTrigger>
-              <SelectValue placeholder="Категория" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem v-for="category in categories" :key="category.id" :value="String(category.id)">
-                {{ category.name }}
-              </SelectItem>
-            </SelectContent>
-          </Select>
-        </Field>
-        <Field class="md:col-span-2">
-          <FieldLabel>Ключевые слова и теги</FieldLabel>
-          <TagsInput v-model="form.tags">
-            <TagsInputItem v-for="item in form.tags" :key="item" :value="item">
-              <TagsInputItemText />
-              <TagsInputItemDelete />
-            </TagsInputItem>
-            <TagsInputInput placeholder="Введите тег и нажмите Enter" />
-          </TagsInput>
-          <FieldDescription>Для лучшей характеристики вашего материала и удобства поиска слушателями</FieldDescription>
-        </Field>
-        <Field class="md:col-span-2">
-          <FieldLabel>Описание</FieldLabel>
-          <Textarea v-model="form.description" placeholder="Описание" />
-          <FieldDescription>Подробная информация, которая будет отображаться в карточке</FieldDescription>
-        </Field>
-      </FieldGroup>
+            <Attachment v-else>
+              <AttachmentMedia>
+                <FileAudio class="size-4" />
+              </AttachmentMedia>
+              <AttachmentContent>
+                <AttachmentTitle>{{ soundFile.name }}</AttachmentTitle>
+                <AttachmentDescription>{{ formatFileSize(soundFile.size) }}</AttachmentDescription>
+              </AttachmentContent>
+              <AttachmentActions>
+                <AttachmentAction aria-label="Удалить файл" @click="removeAudio()">
+                  <XIcon class="size-4" />
+                </AttachmentAction>
+              </AttachmentActions>
+            </Attachment>
+          </Field>
+        </div>
+
+        <!-- Правая колонка: Метаданные -->
+        <FieldGroup class="lg:col-span-8 min-w-0 flex flex-col gap-4">
+          <Field>
+            <FieldLabel>Название аудиофайла</FieldLabel>
+            <Input v-model="form.title" placeholder="Название аудиофайла" />
+          </Field>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <Field>
+              <FieldLabel>Тип аудио</FieldLabel>
+              <Select v-model="form.type">
+                <SelectTrigger class="w-full">
+                  <SelectValue placeholder="Выберите тип" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="PODCAST">Подкаст</SelectItem>
+                  <SelectItem value="AUDIOBOOK">Аудиокнига</SelectItem>
+                </SelectContent>
+              </Select>
+            </Field>
+
+            <Field>
+              <FieldLabel>Категория</FieldLabel>
+              <Select v-model="form.categoryId">
+                <SelectTrigger class="w-full">
+                  <SelectValue placeholder="Категория" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem
+                      v-for="category in categories"
+                      :key="category.id"
+                      :value="String(category.id)"
+                  >
+                    {{ category.name }}
+                  </SelectItem>
+                </SelectContent>
+              </Select>
+            </Field>
+          </div>
+
+          <Field>
+            <FieldLabel for="material-tags">Ключевые слова и теги</FieldLabel>
+            <div
+                ref="tagField"
+                @keydown.capture="onTagKeydown"
+                @input.capture="updateTagDraft"
+            >
+              <TagsInput v-model="form.tags" :disabled="isSubmitting">
+                <TagsInputItem
+                    v-for="item in form.tags"
+                    :key="item"
+                    :value="item"
+                    class="max-w-full"
+                >
+                  <TagsInputItemText class="min-w-0 truncate" :title="item" />
+                  <TagsInputItemDelete :aria-label="'Удалить тег ' + item" />
+                </TagsInputItem>
+                <TagsInputInput
+                    id="material-tags"
+                    placeholder="Введите тег и нажмите Enter"
+                    :aria-invalid="!!tagError"
+                    aria-describedby="tag-hint"
+                />
+              </TagsInput>
+            </div>
+            <FieldDescription id="tag-hint">
+              Разделяйте теги запятыми или нажимайте Enter. До 100 символов на тег.
+            </FieldDescription>
+            <p v-if="tagError" role="alert" class="text-sm text-destructive">{{ tagError }}</p>
+          </Field>
+
+          <Field class="flex-1 flex flex-col">
+            <FieldLabel>Описание</FieldLabel>
+            <Textarea
+                v-model="form.description"
+                placeholder="Описание"
+                class="h-44 min-h-44 lg:flex-1 resize-none overflow-y-auto [field-sizing:fixed]"
+            />
+            <FieldDescription>
+              Подробная информация, которая будет отображаться в карточке
+            </FieldDescription>
+          </Field>
+        </FieldGroup>
+      </div>
     </CardContent>
 
-    <CardFooter class="flex flex-col gap-4">
+    <FieldSeparator />
+
+    <CardFooter class="flex flex-col gap-4 pt-6">
       <FieldGroup class="flex flex-col gap-4 sm:flex-row sm:items-center w-full">
         <Field v-if="isSubmitting" class="w-full sm:max-w-xs">
           <FieldLabel class="flex justify-between text-xs">
             Отправка данных...
-            <FieldDescription as="span">{{ uploadProgress }}%</FieldDescription>
+            <FieldDescription as="span" class="font-mono tabular-nums">{{ uploadProgress }}%</FieldDescription>
           </FieldLabel>
           <Progress :model-value="uploadProgress" class="h-2" />
         </Field>
 
-        <Button class="w-full sm:w-auto ml-auto cursor-pointer" :disabled="!soundFile || isSubmitting" @click="uploadAudio">
+        <Button
+            class="w-full sm:w-auto sm:ml-auto rounded-full px-6 cursor-pointer"
+            :disabled="!soundFile || isSubmitting"
+            @click="uploadAudio"
+        >
           <Loader2 v-if="isSubmitting" class="mr-2 size-4 animate-spin" />
           {{ isSubmitting ? 'Загрузка' : 'Загрузить' }}
         </Button>
@@ -409,12 +515,13 @@ onUnmounted(() => {
       <Alert v-if="errorMessage" variant="destructive" class="w-full">
         <AlertCircle class="size-4" />
         <AlertTitle>Ошибка при отправке</AlertTitle>
-        <AlertDescription>
-          {{ errorMessage }}
-        </AlertDescription>
+        <AlertDescription>{{ errorMessage }}</AlertDescription>
       </Alert>
 
-      <Alert v-if="successMessage" class="w-full">
+      <Alert
+          v-if="successMessage"
+          class="w-full border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400"
+      >
         <CheckCircle class="size-4" />
         <AlertTitle>Успешно</AlertTitle>
         <AlertDescription>{{ successMessage }}</AlertDescription>
